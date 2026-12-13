@@ -32,7 +32,9 @@ public final class DBCommandQueue {
 	private PriorityBlockingQueue<DBCommandMetaData> pendingCommands = new PriorityBlockingQueue<DBCommandMetaData>();
 	private List<DBCommandMetaData> processedCommands = Collections.synchronizedList(new LinkedList<DBCommandMetaData>());
 
-	private boolean finished;
+	private final Thread backgroundThread;
+
+	private volatile boolean finished;
 
 	/**
 	 * gets the singleton instance
@@ -50,8 +52,8 @@ public final class DBCommandQueue {
 	 * createsa a new DBCommandQueue
 	 */
 	private DBCommandQueue() {
-		Thread thread = new Thread(new DBCommandQueueBackgroundThread(), "DBCommandQueue");
-		thread.start();
+		backgroundThread = new Thread(new DBCommandQueueBackgroundThread(), "DBCommandQueue");
+		backgroundThread.start();
 	}
 
 	/**
@@ -176,6 +178,20 @@ public final class DBCommandQueue {
 	 */
 	public void finish() {
 		finished = true;
+		if (Thread.currentThread() == backgroundThread) {
+			return;
+		}
+		boolean interrupted = false;
+		while (backgroundThread.isAlive()) {
+			try {
+				backgroundThread.join();
+			} catch (InterruptedException e) {
+				interrupted = true;
+			}
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	/**
