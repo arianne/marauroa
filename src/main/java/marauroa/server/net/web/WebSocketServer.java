@@ -14,6 +14,7 @@ package marauroa.server.net.web;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 
 import org.apache.catalina.Context;
 import org.apache.catalina.connector.Connector;
@@ -21,6 +22,7 @@ import org.apache.catalina.core.StandardHost;
 import org.apache.catalina.startup.ContextConfig;
 import org.apache.catalina.startup.Tomcat;
 import org.apache.tomcat.util.scan.StandardJarScanner;
+import org.apache.tomcat.websocket.server.WsSci;
 
 import marauroa.common.Configuration;
 import marauroa.server.marauroad;
@@ -83,6 +85,8 @@ public class WebSocketServer {
 		scan.setScanAllFiles(false);
 		ContextConfig contextConfig = new ContextConfig();
 		context.addLifecycleListener(contextConfig);
+		context.setContainerSciFilter(WsSci.class.getName());
+		context.addServletContainerInitializer(new WsSci(), Collections.singleton(WebSocketChannel.class));
 
 		tomcat.addServlet("", "websocket", new WebSocketServlet());
 		context.addServletMappingDecoded("/ws/*", "websocket");
