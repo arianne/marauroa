@@ -9,7 +9,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <npm.registry>https://registry.npmjs.org/</npm.registry>
-        <tomcat.version>10.1.13</tomcat.version>
+        <tomcat.version>11.0.30</tomcat.version>
     </properties>
     <distributionManagement>
         <snapshotRepository>
@@ -18,6 +18,15 @@
         </snapshotRepository>
     </distributionManagement>
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>versions-maven-plugin</artifactId>
+                    <version>2.26.0</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <testResources>
             <testResource>
                 <directory>tests</directory>
@@ -256,7 +265,7 @@
         <dependency>
             <groupId>org.python</groupId>
             <artifactId>jython</artifactId>
-            <version>2.7.0</version>
+            <version>2.7.5</version>
         </dependency>
         <dependency>
             <groupId>junit</groupId>
@@ -273,7 +282,7 @@
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
-            <version>6.0.0</version>
+            <version>6.1.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.tomcat.embed</groupId>
