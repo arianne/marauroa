@@ -48,6 +48,20 @@ To compile Marauroa you will need:
 
 Now just write: `ant dist`
 
+For the Java 21 Maven build, Node.js and npm are also required for the
+JavaScript client. On a fresh machine, install the exact bundled legacy
+libraries into the selected local Maven repository before resolving the main
+project's dependencies:
+
+```
+mvn -f pom.xml org.apache.maven.plugins:maven-install-plugin:3.1.2:install-file@install-bundled-log4j org.apache.maven.plugins:maven-install-plugin:3.1.2:install-file@install-bundled-jnlp
+mvn test
+```
+
+These install commands use the normal local Maven repository. They do not
+publish artifacts externally. A real remote Maven repository is needed before
+publishing the library for independent consumers on other machines.
+
 You need to grab a game package in order to be able to play it.
 
 

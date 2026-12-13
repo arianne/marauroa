@@ -30,6 +30,35 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-install-plugin</artifactId>
+                <version>3.1.2</version>
+                <executions>
+                    <execution>
+                        <id>install-bundled-log4j</id>
+                        <goals><goal>install-file</goal></goals>
+                        <configuration>
+                            <file>${project.basedir}/libs/log4j.jar</file>
+                            <groupId>log4j</groupId>
+                            <artifactId>log4j-lts</artifactId>
+                            <version>1.2.18</version>
+                            <packaging>jar</packaging>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>install-bundled-jnlp</id>
+                        <goals><goal>install-file</goal></goals>
+                        <configuration>
+                            <file>${project.basedir}/libs/jnlp.jar</file>
+                            <groupId>javax.jnlp</groupId>
+                            <artifactId>jnlp-api</artifactId>
+                            <version>7.0</version>
+                            <packaging>jar</packaging>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.8.1</version>
             </plugin>
@@ -209,15 +238,11 @@
             <groupId>log4j</groupId>
             <artifactId>log4j-lts</artifactId>
             <version>1.2.18</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/libs/log4j.jar</systemPath>
         </dependency>
         <dependency>
             <groupId>javax.jnlp</groupId>
             <artifactId>jnlp-api</artifactId>
             <version>7.0</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/libs/jnlp.jar</systemPath>
         </dependency>
         <dependency>
             <groupId>org.python</groupId>
