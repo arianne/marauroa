@@ -1,6 +1,27 @@
 Changelog
 ---------
 
+3.9.8
+- migrated from Jetty to Tomcat
+
+3.9.7
+- added support for Java 17, dropped support for Java 6 and Java 7
+- updated log4j to log4j-lts-1.2.18.jar
+- fixed log4j compatibility issue on Android
+- retry transactions on detected deadlock
+- supported KeepALive during login phase
+- deprecated DAO methods without transaction parameter
+- use timestamp of when a command was added to the queue in all database operations
+- DBCommandQueue supports low priority database commands, that are not critical for the next log in
+- fixed concurrency issue between perceptions and content transfer in WebSocketChannel 
+
+
+3.9.6 Security Update
+
+- Marauroa failed to verify username on client transfer (thanks to pepzs for the report)
+
+
+
 3.9.5
 
 - fixed a race condition allowing double login which may result in item duplication (thanks to pepsz for the report)
@@ -16,7 +37,7 @@ Changelog
 
 - code
   - converted CVS to Git
-  - https://github.com/arianne/marauroa
+  - https://codeberg.org/arianne/marauroa
   - junit tests use in memory database
   - various performance and memory usage improvements
   - fixed compiler warnings and improved code comments

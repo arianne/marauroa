@@ -25,7 +25,7 @@ class KeepAliveHandler extends MessageHandler {
 	private static final marauroa.common.Logger logger = Log4J.getLogger(KeepAliveHandler.class);
 
 	/**
-	 * This message is send from client to confirm that he is still alive and has not timeout. 
+	 * This message is send from client to confirm that he is still alive and has not timeout.
 	 *
 	 * @param message
 	 *            the keep alive message
@@ -36,9 +36,12 @@ class KeepAliveHandler extends MessageHandler {
 		try {
 			int clientid = alive.getClientID();
 			PlayerEntry entry = playerContainer.get(clientid);
+			if (entry == null) {
+				return;
+			}
 
 			// verify event
-			if (!isValidEvent(alive, entry, ClientState.GAME_BEGIN, ClientState.LOGIN_COMPLETE)) {
+			if (!isValidEvent(alive, entry, ClientState.CONNECTION_ACCEPTED, ClientState.GAME_BEGIN, ClientState.LOGIN_COMPLETE)) {
 				return;
 			}
 
@@ -47,5 +50,4 @@ class KeepAliveHandler extends MessageHandler {
 			logger.error("error while processing Keep Alive event", e);
 		}
 	}
-
 }

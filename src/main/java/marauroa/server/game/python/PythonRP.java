@@ -23,7 +23,7 @@ import marauroa.server.game.rp.RPServerManager;
 /**
  * Barebone implementation of RPRuleProcessor that you can extends at Python.
  * You must extend this class.
- * 
+ *
  * @author miguel
  */
 public class PythonRP {
@@ -43,7 +43,7 @@ public class PythonRP {
 
 	/**
 	 * Transfer content to client.
-	 * 
+	 *
 	 * @param target
 	 *            client to transfer content to.
 	 * @param content
@@ -92,6 +92,24 @@ public class PythonRP {
 	}
 
 	/**
+	 * Create an account for a player in game.
+	 * Uses token instead of password for cases like 3rd party authentication
+	 * (e.g. google sign-in).
+	 *
+	 * @param username
+	 *            username for a new account
+	 * @param tokenType
+	 *            token type for useful data about token
+	 * @param token
+	 *            auth token to verify, usually obtained from 3rd party
+	 * @return the Result of creating a new account
+	 */
+	@SuppressWarnings("unused")
+	public AccountResult createAccountWithToken(String username, String tokenType, String token) {
+		return null;
+	}
+	
+	/**
 	 * Creates an new character for an account already logged into the game
 	 *
 	 * @param username
@@ -115,7 +133,7 @@ public class PythonRP {
 		// implement in sub classes
 	}
 
-	
+
 	/**
 	 * Execute an action in the name of a player.
 	 *
@@ -182,5 +200,4 @@ public class PythonRP {
 	public boolean onInit(RPObject object) {
 		return true;
 	}
-
 }

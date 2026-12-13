@@ -51,7 +51,15 @@ public class H2DatabaseAdapter extends AbstractDatabaseAdapter {
 
 	@Override
 	protected Connection createConnection(Properties connInfo) throws SQLException, DatabaseConnectionException {
-		Connection con = super.createConnection(connInfo);
+		Properties ownedConnectionInfo = new Properties();
+		ownedConnectionInfo.putAll(connInfo);
+		String jdbcUrl = connInfo.getProperty("jdbc_url", "");
+		// H2 forbids disabling its automatic close in AUTO_SERVER mode.
+		if (!jdbcUrl.toUpperCase(Locale.ENGLISH).contains(";AUTO_SERVER=TRUE")) {
+			// The queue worker closes the pool after draining, before the JVM terminates.
+			ownedConnectionInfo.setProperty("jdbc_url", jdbcUrl + ";DB_CLOSE_ON_EXIT=FALSE");
+		}
+		Connection con = super.createConnection(ownedConnectionInfo);
 		DatabaseMetaData meta = con.getMetaData();
 		String name = meta.getDatabaseProductName();
 		if (name.toLowerCase(Locale.ENGLISH).indexOf("h2") < 0) {

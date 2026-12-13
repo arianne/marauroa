@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2009-2013 - Marauroa                    *
+ *                   (C) Copyright 2009-2022 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -14,14 +14,14 @@ package marauroa.server.db.command;
 import java.io.IOException;
 import java.sql.SQLException;
 
+import org.apache.log4j.MDC;
+
 import marauroa.common.Log4J;
 import marauroa.common.Logger;
 import marauroa.common.i18n.I18N;
 import marauroa.server.db.DBTransaction;
 import marauroa.server.db.TransactionPool;
 import marauroa.server.game.dbcommand.DBCommandWithCallback;
-
-import org.apache.log4j.MDC;
 
 /**
  * processes DBCommands in the background
@@ -30,6 +30,11 @@ import org.apache.log4j.MDC;
  */
 class DBCommandQueueBackgroundThread implements Runnable {
 	private static Logger logger = Log4J.getLogger(DBCommandQueueBackgroundThread.class);
+	private DBCommandQueueLogger dbCommandQueueLogger = new DBCommandQueueLogger();
+
+	private long lastWarningTimestamp = 0;
+	private int shutdownCounter = 0;
+
 
 	/**
 	 * the background thread
@@ -52,10 +57,20 @@ class DBCommandQueueBackgroundThread implements Runnable {
 				}
 			} else {
 				// There are no more pending commands, check if the server is being shutdown.
+				// If that is the case, we wait a little (e. g. 3 seconds) to ensure no new commands pop up during shutdown
 				if (queue.isFinished()) {
-					break;
+					shutdownCounter++;
+					if (shutdownCounter >= 3) {
+						break;
+					}
 				}
 			}
+
+			checkAndWarnAboutQueueSize(queue);
+		}
+		TransactionPool pool = TransactionPool.get();
+		if (pool != null) {
+			pool.close();
 		}
 	}
 
@@ -71,17 +86,21 @@ class DBCommandQueueBackgroundThread implements Runnable {
 			return;
 		}
 
+		long startTime = System.currentTimeMillis();
 		for (int i = 0; i < 5; i++) {
 			if (executeDBAction(metaData)) {
 				break;
 			}
 			logger.warn("Retrying DBCommand " + metaData);
 		}
+		long dbDoneTime = System.currentTimeMillis();
 
 		if (metaData.getCommand() instanceof DBCommandWithCallback) {
 			DBCommandWithCallback commandWithCallback = (DBCommandWithCallback) metaData.getCommand();
 			commandWithCallback.invokeCallback();
 		}
+		long callbackDoneTime = System.currentTimeMillis();
+		dbCommandQueueLogger.log(metaData, startTime, dbDoneTime, callbackDoneTime);
 
 		if (metaData.isResultAwaited()) {
 			metaData.setProcessedTimestamp(System.currentTimeMillis());
@@ -110,7 +129,14 @@ class DBCommandQueueBackgroundThread implements Runnable {
 		} catch (SQLException e) {
 			logger.error(e, e);
 			I18N.resetThreadLocale();
-			if (e.toString().contains("CommunicationsException") || e.toString().contains("Query execution was interrupted")) {
+			if (transaction.isDeadlockError(e)) {
+				try {
+					Thread.sleep(1000);
+				} catch (InterruptedException eSleep) {
+					logger.error(eSleep);
+				}
+			}
+			if (transaction.isConnectionError(e) || transaction.isDeadlockError(e)) {
 				TransactionPool.get().killTransaction(transaction);
 				TransactionPool.get().refreshAvailableTransaction();
 				return false;
@@ -125,5 +151,17 @@ class DBCommandQueueBackgroundThread implements Runnable {
 		}
 		I18N.resetThreadLocale();
 		return true;
+	}
+
+	private void checkAndWarnAboutQueueSize(DBCommandQueue queue) {
+		int size = queue.size();
+		if (size > 50) {
+			long currentTime = System.currentTimeMillis();
+			if (currentTime - lastWarningTimestamp > 60 * 1000) {
+				logger.warn("DBCommandQueue has " + size + " entries. Oldest entry was enqueued at " + queue.getOldestEnqueueTimestamp());
+				dbCommandQueueLogger.logQueueSize(queue);
+				lastWarningTimestamp = currentTime;
+			}
+		}
 	}
 }

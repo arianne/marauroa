@@ -79,7 +79,7 @@ public class StringChecker {
 	}
 
 	/**
-	 * Trims the string to the specified size without error in case it is already shorter. 
+	 * Trims the string to the specified size without error in case it is already shorter.
 	 * Escapes ' and \ in a string so that the result can be passed into an SQL
 	 * command. The parameter has be quoted using ' in the sql. Most database
 	 * engines accept single quotes around numbers as well.
@@ -102,5 +102,22 @@ public class StringChecker {
 			res = res.substring(0, size);
 		}
 		return escapeSQLString(res);
+	}
+
+
+	/**
+	 * trims a string to null
+	 *
+	 * @param s string
+	 * @return null, if the string was null or empty, s.trim() otherweise
+	 */
+	public static String trimEmptyToNull(String s) {
+		if (s == null) {
+			return null;
+		}
+		if (s.trim().equals("")) {
+			return null;
+		}
+		return s.trim();
 	}
 }

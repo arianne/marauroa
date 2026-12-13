@@ -11,6 +11,10 @@
  ***************************************************************************/
 package marauroa.server.game.rp;
 
+import java.io.InputStream;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import marauroa.common.game.RPAction;
 import marauroa.common.game.RPObject;
 import marauroa.common.net.message.Message;
@@ -102,11 +106,36 @@ public class DebugInterface {
 	/**
 	 * This method is called, when a message is received
 	 *
-	 * @param useragent browser and version 
+	 * @param useragent browser and version
 	 * @param msg message
 	 * @return msg
 	 */
 	public String onMessage(@SuppressWarnings("unused") String useragent, String msg) {
 		return msg;
+	}
+
+	/**
+	 * This method is called, when there is an interaction of two RPObjects
+	 *
+	 * @param rpobject1 first RPObject
+	 * @param rpobject2 second RPObbject
+	 */
+	@SuppressWarnings("unused")
+	public void onRPObjectInteraction(RPObject rpobject1, RPObject rpobject2) {
+		return;
+	}
+
+
+	/**
+	 * This method is called, when there is an web request for a file
+	 *
+	 * @param request request object
+	 * @param response response object to send the file to
+	 * @param url url of the request
+	 * @return InputStream or <code>null</code>
+	 */
+	@SuppressWarnings("unused")
+	public InputStream onFileRequest(HttpServletRequest request, HttpServletResponse response, String url) {
+		return null;
 	}
 }

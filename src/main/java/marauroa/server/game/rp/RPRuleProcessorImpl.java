@@ -13,6 +13,8 @@ package marauroa.server.game.rp;
 
 import java.io.InputStream;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.Date;
 import java.util.List;
 
 import marauroa.common.Log4J;
@@ -101,7 +103,7 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 		return true;
 	}
 
-	
+
 	/**
 	 * Callback method called when a new player enters in the game
 	 *
@@ -174,7 +176,7 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 			if (accountDAO.hasPlayer(trans, username)) {
 				return new AccountResult(Result.FAILED_PLAYER_EXISTS, username);
 			}
-			accountDAO.addPlayer(trans, username, Hash.hash(password), email);
+			accountDAO.addPlayer(trans, username, Hash.hash(password), email, new Timestamp(new Date().getTime()));
 			transactionPool.commit(trans);
 			return new AccountResult(Result.OK_CREATED, username);
 
@@ -185,6 +187,22 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 		}
 	}
 
+	/**
+	 * Create an account for a player in game.
+	 * Uses token instead of password for cases like 3rd party authentication
+	 * (e.g. google sign-in).
+	 *
+	 * @param username
+	 *            username for a new account
+	 * @param tokenType
+	 * 		      token type
+	 * @param token
+	 *            auth token to verify, usually obtained from 3rd party
+	 * @return the Result of creating a new account
+	 */
+	public AccountResult createAccountWithToken(String username, String tokenType, String token) {
+		return new AccountResult(Result.FAILED_EXCEPTION, username);
+	}
 
 	/**
 	 * Creates an new character for an account already logged into the game
@@ -205,7 +223,7 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 			RPObject object = createCharacterObject(username, character, template);
 			IRPZone zone = RPWorld.get().getDefaultZone();
 			zone.assignRPObjectID(object);
-			characterDAO.addCharacter(trans, username, character, object);
+			characterDAO.addCharacter(trans, username, character, object, new Timestamp(new Date().getTime()));
 			transactionPool.commit(trans);
 			return new CharacterResult(Result.OK_CREATED, character, object);
 
@@ -234,7 +252,7 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 
 	/**
 	 * gets the content type for the requested resource
-	 * 
+	 *
 	 * @param resource name of resource
 	 * @return mime content/type or <code>null</code>
 	 */
@@ -255,12 +273,11 @@ public class RPRuleProcessorImpl implements IRPRuleProcessor {
 
 	/**
 	 * gets an input stream to the requested resource
-	 * 
+	 *
 	 * @param resource name of resource
 	 * @return InputStream or <code>null</code>
 	 */
 	public InputStream getResource(String resource) {
 		return null;
 	}
-
 }

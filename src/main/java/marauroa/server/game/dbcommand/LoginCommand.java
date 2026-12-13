@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2013 - Marauroa                    *
+ *                   (C) Copyright 2003-2020 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -59,43 +59,79 @@ public class LoginCommand extends DBCommandWithCallback {
 		super(callback, clientid, channel, protocolVersion);
 		this.info = info;
 	}
-
+	
 	@Override
 	public void execute(DBTransaction transaction) throws SQLException, IOException {
-		if (info.isBlocked(transaction)) {
-			failReason = MessageS2CLoginNACK.Reasons.TOO_MANY_TRIES;
-			info.addLoginEvent(transaction, info.address, 4);
+		if (!blockCheck(transaction)) {
 			return;
 		}
+		
+		if (!credentialsCheck(transaction)) {
+			return;
+		}
+		if (!accountStatusCheck(transaction)) {
+			return;
+		}
+		processSuccessfulLogin(transaction);
+	}
 
-		if (!info.verify(transaction)) {
+	protected boolean blockCheck(DBTransaction transaction) throws SQLException {
+		if (info.isBlocked(transaction)) {
+			failReason = MessageS2CLoginNACK.Reasons.TOO_MANY_TRIES;
+			info.addLoginEvent(transaction, info.address, 4, this.getEnqueueTime());
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * verifies credentials against the database
+	 *
+	 * @param transaction DBTransaction
+	 * @throws SQLException in case of a database error
+	 * @throws IOException in case of an input/output error
+	 * @return verification result
+	 */
+	protected boolean verify(DBTransaction transaction) throws SQLException, IOException {
+		return DAORegister.get().get(AccountDAO.class).verify(transaction, info);
+	}
+
+	protected boolean credentialsCheck(DBTransaction transaction) throws SQLException, IOException {
+		boolean verified = verify(transaction);
+		if (!verified) {
 			if (info.reason == null) {
 				info.reason = MessageS2CLoginNACK.Reasons.USERNAME_WRONG;
 			}
 			failReason = info.reason;
-			info.addLoginEvent(transaction, info.address, 0);
-			return;
+			info.addLoginEvent(transaction, info.address, 0, this.getEnqueueTime());
+			return false;
 		}
+		return true;
+	}
 
+	protected boolean accountStatusCheck(DBTransaction transaction) throws SQLException {
 		String accountStatusMessage = DAORegister.get().get(AccountDAO.class).getAccountBanMessage(transaction, info.username);
 		if (accountStatusMessage != null) {
 			String status = DAORegister.get().get(AccountDAO.class).getAccountStatus(transaction, info.username);
 			if (status == null) {
 				// oops
 			} else if (status.equals("banned")) {
-				info.addLoginEvent(transaction, info.address, 2);
+				info.addLoginEvent(transaction, info.address, 2, this.getEnqueueTime());
 			} else if (status.equals("inactive")) {
-				info.addLoginEvent(transaction, info.address, 3);
+				info.addLoginEvent(transaction, info.address, 3, this.getEnqueueTime());
 			} else if (status.equals("merged")) {
-				info.addLoginEvent(transaction, info.address, 5);
+				info.addLoginEvent(transaction, info.address, 5, this.getEnqueueTime());
 			}
 			failMessage = accountStatusMessage;
-			return;
+			return false;
 		}
+		return true;
+	}
 
+	protected void processSuccessfulLogin(DBTransaction transaction) throws SQLException {
 		/* Successful login */
 		previousLogins = DAORegister.get().get(LoginEventDAO.class).getLoginEvents(transaction, info.username, 1);
-		info.addLoginEvent(transaction, info.address, 1);
+		info.addLoginEvent(transaction, info.address, 1, this.getEnqueueTime());
 	}
 
 	/**
@@ -109,7 +145,7 @@ public class LoginCommand extends DBCommandWithCallback {
 
 	/**
 	 * gets the Reason enum if the login failed
-	 * @return MessageS2CLoginNACK.Reasons or <code>null</code> 
+	 * @return MessageS2CLoginNACK.Reasons or <code>null</code>
 	 * in case the login did not fail (was succesful).
 	 */
 	public MessageS2CLoginNACK.Reasons getFailReason() {
@@ -119,7 +155,7 @@ public class LoginCommand extends DBCommandWithCallback {
 	/**
 	 * gets the message if the login failed
 	 *
-	 * @return error message or <code>null</code> 
+	 * @return error message or <code>null</code>
 	 * in case the login did not fail (was succesful).
 	 */
 	public String getFailMessage() {
@@ -127,7 +163,7 @@ public class LoginCommand extends DBCommandWithCallback {
 	}
 
 	/**
-	 * gets a list of previous logins so that the player can 
+	 * gets a list of previous logins so that the player can
 	 * notice possible account hacks.
 	 *
 	 * @return list of last logins

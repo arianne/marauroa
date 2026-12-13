@@ -48,6 +48,7 @@ public class CharacterDAO {
 		// hide constructor as this class should only be instantiated by DAORegister
 	}
 
+
 	/**
 	 * creates a new character
 	 *
@@ -58,8 +59,25 @@ public class CharacterDAO {
 	 * @throws IOException in case of an input/output error
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void addCharacter(DBTransaction transaction, String username, String character,
 	        RPObject player) throws SQLException, IOException {
+		addCharacter(transaction, username, character, player, new Timestamp(new Date().getTime()));
+	}
+
+	/**
+	 * creates a new character
+	 *
+	 * @param transaction DBTransaction
+	 * @param username username
+	 * @param character name of character
+	 * @param player RPObject of the player
+	 * @param timestamp timestamp
+	 * @throws IOException in case of an input/output error
+	 * @throws SQLException in case of an database error
+	 */
+	public void addCharacter(DBTransaction transaction, String username, String character,
+	        RPObject player, Timestamp timestamp) throws SQLException, IOException {
 		try {
 			if (!StringChecker.validString(username) || !StringChecker.validString(character)) {
 				throw new SQLException("Invalid string username=(" + username + ") character=("
@@ -69,13 +87,14 @@ public class CharacterDAO {
 			int id = DAORegister.get().get(AccountDAO.class).getDatabasePlayerId(transaction, username);
 			int object_id = DAORegister.get().get(RPObjectDAO.class).storeRPObject(transaction, player);
 
-			String query = "insert into characters(player_id, charname, object_id, status)"
-				+ "values([player_id], '[character]', [object_id], '[status]')";
+			String query = "insert into characters(player_id, charname, object_id, status, timedate)"
+				+ "values([player_id], '[character]', [object_id], '[status]', '[timedate]')";
 			Map<String, Object> params = new HashMap<String, Object>();
 			params.put("player_id", Integer.valueOf(id));
 			params.put("object_id", Integer.valueOf(object_id));
 			params.put("character", character);
 			params.put("status", Configuration.getConfiguration().get("character_creation_status", "active"));
+			params.put("timedate", timestamp);
 			logger.debug("addCharacter is executing query " + query);
 			logger.debug("Character: " + player);
 
@@ -213,7 +232,7 @@ public class CharacterDAO {
 		try {
 			String query = "SELECT charname, username FROM characters, account "
 				+ " WHERE account.username='[username]' AND account.id=characters.player_id "
-				+ " AND characters.status='active' AND charname='[character]'";
+				+ " AND account.status='active' AND characters.status='active' AND charname='[character]'";
 			Map<String, Object> params = new HashMap<String, Object>();
 			params.put("username", username);
 			params.put("character", character);
@@ -274,6 +293,7 @@ public class CharacterDAO {
 		}
 	}
 
+
 	/**
  	 * This method stores a character's avatar in the database and updates the link
  	 * with the Character table.
@@ -290,8 +310,31 @@ public class CharacterDAO {
 	 *             if there is any problem at database.
 	 * @throws IOException
 	 */
+	@Deprecated
 	public void storeCharacter(DBTransaction transaction, String username, String character,
 	        RPObject player) throws SQLException, IOException {
+		storeCharacter(transaction, username, character, player, new Timestamp(new Date().getTime()));
+	}
+
+	/**
+ 	 * This method stores a character's avatar in the database and updates the link
+ 	 * with the Character table.
+	 *
+	 * @param transaction
+	 *            the database transaction
+	 * @param username
+	 *            the player's username
+	 * @param character
+	 *            the player's character name
+	 * @param player
+	 *            the RPObject itself.
+	 * @param timestamp timestamp
+	 * @throws SQLException
+	 *             if there is any problem at database.
+	 * @throws IOException
+	 */
+	public void storeCharacter(DBTransaction transaction, String username, String character,
+	        RPObject player, @SuppressWarnings("unused") Timestamp timestamp) throws SQLException, IOException {
 		try {
 			if (!StringChecker.validString(username) || !StringChecker.validString(character)) {
 				throw new SQLException("Invalid string username=(" + username + ") character=("
@@ -376,6 +419,8 @@ public class CharacterDAO {
 	 *            the database transaction
 	 * @param username
 	 *            the player's username
+	 * @param condition
+	 *            additional where part
 	 * @return The loaded RPObject
 	 * @throws SQLException
 	 *             if there is any problem at database
@@ -587,10 +632,10 @@ public class CharacterDAO {
 			throw e;
 		}
 	}
-    
+
 	/**
 	 * Modifies a character status.
-	 * 
+	 *
 	 * @param transaction DBTransaction
 	 * @param username username
 	 * @param character name of character
@@ -625,6 +670,7 @@ public class CharacterDAO {
 	 * @throws IOException in case of an input/output error
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void addCharacter(String username, String character, RPObject player) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -642,6 +688,7 @@ public class CharacterDAO {
 	 * @return true, if the character was deleted, false if it did not exist
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean removeCharacter(String username, String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -660,6 +707,7 @@ public class CharacterDAO {
 	 * @return true, if the character exists and belongs to the account; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean hasCharacter(String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -678,6 +726,7 @@ public class CharacterDAO {
 	 * @return true, if the character exists and belongs to the account; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean hasCharacter(String username, String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -697,6 +746,7 @@ public class CharacterDAO {
 	 * @return true, if the character exists and belongs to the account; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean hasActiveCharacter(String username, String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -714,6 +764,7 @@ public class CharacterDAO {
 	 * @return list of characters
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public List<String> getCharacters(String username) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -738,6 +789,7 @@ public class CharacterDAO {
 	 *             if there is any problem at database.
 	 * @throws IOException
 	 */
+	@Deprecated
 	public void storeCharacter(String username, String character, RPObject player) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -760,6 +812,7 @@ public class CharacterDAO {
 	 *             if there is any problem at database
 	 * @throws IOException
 	 */
+	@Deprecated
 	public RPObject loadCharacter(String username, String character) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -782,6 +835,7 @@ public class CharacterDAO {
 	 * @throws IOException
 	 *             if there is a problem reading the blob
 	 */
+	@Deprecated
 	public Map<String, RPObject> loadAllCharacters(String username) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -804,6 +858,7 @@ public class CharacterDAO {
 	 * @throws IOException
 	 *             if there is a problem reading the blob
 	 */
+	@Deprecated
 	public Map<String, RPObject> loadAllActiveCharacters(String username) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -821,6 +876,7 @@ public class CharacterDAO {
 	 * @return name of account, or <code>null<code> in case the character does not exist
 	 * @throws SQLException if there is any problem at database
 	 */
+	@Deprecated
 	public String getAccountName(String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -838,6 +894,7 @@ public class CharacterDAO {
 	 * @return name of character, or <code>null<code> in case the character does not exist
 	 * @throws SQLException if there is any problem at database
 	 */
+	@Deprecated
 	public String getCanonicalName(String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -857,6 +914,7 @@ public class CharacterDAO {
 	 * @throws IOException in case of an input output error
 	 * @throws SQLException if there is any problem at database
 	 */
+	@Deprecated
 	public boolean isCharacterCreationLimitReached(String username, String address) throws IOException, SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -873,6 +931,7 @@ public class CharacterDAO {
 	 * @return date of character creation or null if no character with that name exists
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public Date getCreationDate(String character) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -892,6 +951,7 @@ public class CharacterDAO {
 	 * @throws IOException in case of an input/output error
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void setCharacterStatus(String username, String character, String status) throws SQLException, IOException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {

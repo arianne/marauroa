@@ -1,4 +1,4 @@
-Marauroa &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[![Travis](https://img.shields.io/travis/arianne/marauroa.svg)](https://travis-ci.org/arianne/marauroa) &nbsp;[![Codacy Badge](https://img.shields.io/codacy/c4048896aea4460ca6b866133c5f2f6a.svg)](https://www.codacy.com/app/arianne/marauroa) &nbsp;[![SourceForge](https://img.shields.io/sourceforge/dt/arianne.svg)](https://arianne-project.org/download/marauroa.zip) &nbsp;[![License GPL](https://img.shields.io/badge/license-GPL-blue.svg)](https://github.com/arianne/marauroa/blob/master/LICENSE.txt) 
+Marauroa &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[![Build](https://img.shields.io/github/actions/workflow/status/arianne/marauroa/unittest.yml)](https://github.com/arianne/marauroa/actions) &nbsp;[![SourceForge](https://img.shields.io/sourceforge/dt/arianne.svg)](https://arianne-project.org/download/marauroa.zip) &nbsp;[![License GPL](https://img.shields.io/badge/license-GPL-blue.svg)](https://codeberg.org/arianne/marauroa/src/branch/master/LICENSE.txt) 
 --------
 Marauroa is Arianne's Multiplayer Online Engine, that you can use to build
 your own online games. Marauroa handles client-server communication and 
@@ -48,6 +48,20 @@ To compile Marauroa you will need:
 
 Now just write: `ant dist`
 
+For the Java 21 Maven build, Node.js and npm are also required for the
+JavaScript client. On a fresh machine, install the exact bundled legacy
+libraries into the selected local Maven repository before resolving the main
+project's dependencies:
+
+```
+mvn -f pom.xml org.apache.maven.plugins:maven-install-plugin:3.1.2:install-file@install-bundled-log4j org.apache.maven.plugins:maven-install-plugin:3.1.2:install-file@install-bundled-jnlp
+mvn test
+```
+
+These install commands use the normal local Maven repository. They do not
+publish artifacts externally. A real remote Maven repository is needed before
+publishing the library for independent consumers on other machines.
+
 You need to grab a game package in order to be able to play it.
 
 
@@ -68,5 +82,5 @@ Legal
 Marauroa(c) is copyright of Miguel Angel Blanch Lardin, 2003-2007,
 arianne_rpg at users dot sourceforge dot net
 
-Marauroa(c) is copyright of the Arianne Project, 2006-2016,
+Marauroa(c) is copyright of the Arianne Project, 2006-2026,
 arianne-general at lists dot sourceforge dot net

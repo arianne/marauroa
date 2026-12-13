@@ -30,7 +30,7 @@ marauroa.clientFramework = {
 	 * @param host server host name
 	 * @param port server port number
 	 */
-	connect: function(host, port) {
+	connect: function(host, port, path) {
 		var protocol = "ws";
 		if (window.location.protocol === "https:") {
 			protocol = "wss";
@@ -44,11 +44,22 @@ marauroa.clientFramework = {
 		if (port != "") {
 			port = ":" + port;
 		}
-		var url = protocol + "://" + host + port + "/ws/";
+		if (path === null) {
+			path = "ws/"
+		}
+		var url = protocol + "://" + host + port + "/" + path;
 		var socket = new WebSocket(url);
 		socket.onmessage = marauroa.clientFramework.onMessage;
-		socket.onopen = marauroa.clientFramework.onConnect;
-		socket.onclose = marauroa.clientFramework.onDisonnect;
+		socket.onopen = function() {
+			setInterval(function() {
+				var msg = {
+						"t": "8",
+				};
+				marauroa.clientFramework.sendMessage(msg);
+			}, 10000);
+			marauroa.clientFramework.onConnect();
+		}
+		socket.onclose = marauroa.clientFramework.onDisconnect;
 		marauroa.clientFramework.socket = socket;
 	},
 
@@ -64,7 +75,8 @@ marauroa.clientFramework = {
 		console.log("onDisconnect: " + reason + " error: " + error);
 	},
 
-	onLoginRequired: function() {
+	onLoginRequired: function(config) {
+		console.log("Config", config);
 		// a login is required
 	},
 
@@ -79,7 +91,7 @@ marauroa.clientFramework = {
 	},
 
 	onServerInfo: function(contents) {
-		console.log("ServerInfo", contents);
+		// console.log("ServerInfo", contents);
 	},
 
 	onPreviousLogins: function(previousLogins) {
@@ -105,7 +117,7 @@ marauroa.clientFramework = {
 
 	sendMessage: function(msg) {
 		var myMessage = {
-			"c": marauroa.clientFramework.clientid, 
+			"c": marauroa.clientFramework.clientid,
 			"s": "1"
 		};
 		marauroa.util.merge(myMessage, msg);
@@ -171,7 +183,7 @@ marauroa.clientFramework = {
 			};
 		marauroa.clientFramework.sendMessage(msg);
 	},
-	
+
 	onLogoutOutAck: function() {
 		console.log("Server accepted logout request");
 	},
@@ -200,10 +212,10 @@ marauroa.clientFramework = {
 
 	/**
 	 * is called before a content transfer is started.
-	 * 
-	 * <code> items </code> contains a list of names and timestamp. 
-	 * That information can be used to decide if a transfer from server is needed. 
-	 * By setting attribute ack to true in a TransferContent it will be acknowledged.   
+	 *
+	 * <code> items </code> contains a list of names and timestamp.
+	 * That information can be used to decide if a transfer from server is needed.
+	 * By setting attribute ack to true in a TransferContent it will be acknowledged.
 	 * All acknowledges items in the returned List, will be transfered by server.
 	 *
 	 * @param items

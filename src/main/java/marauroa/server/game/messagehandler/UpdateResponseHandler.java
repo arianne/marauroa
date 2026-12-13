@@ -1,4 +1,4 @@
-/** *************************************************************************
+/***************************************************************************
  *                   (C) Copyright 2003-2017 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
@@ -8,7 +8,7 @@
  *   the Free Software Foundation; either version 2 of the License, or     *
  *   (at your option) any later version.                                   *
  *                                                                         *
- ************************************************************************** */
+ ***************************************************************************/
 package marauroa.server.game.messagehandler;
 
 import marauroa.common.Log4J;
@@ -17,18 +17,13 @@ import marauroa.common.net.message.Message;
 /**
  * Handles update response messages
  */
-class UpdateResponseHandler extends MessageHandler
-{
-  /**
-   * the logger instance.
-   */
-  private static final marauroa.common.Logger LOGGER
-          = Log4J.getLogger(UpdateResponseHandler.class);
+class UpdateResponseHandler extends MessageHandler {
+	/** the logger instance. */
+	private static final marauroa.common.Logger logger = Log4J.getLogger(UpdateResponseHandler.class);
 
-  @Override
-  public void process(Message message)
-  {
-    LOGGER.debug(message);
-  }
+	@Override
+	public void process(Message message) {
+		logger.debug(message);
+	}
 
 }

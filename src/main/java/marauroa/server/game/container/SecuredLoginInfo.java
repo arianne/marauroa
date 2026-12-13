@@ -3,6 +3,7 @@ package marauroa.server.game.container;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 
 import marauroa.common.Configuration;
 import marauroa.common.Log4J;
@@ -56,6 +57,12 @@ public class SecuredLoginInfo {
 	/** is the password encrypted */
 	public boolean usingSecureChannel = true;
 
+	/** token type */
+	public String tokenType;
+
+	/**  */
+	public String token;
+
 	/**
 	 * Constructor
 	 *
@@ -83,17 +90,6 @@ public class SecuredLoginInfo {
 		this.address = address;
 	}
 
-	/**
-	 * Verify that a player is whom he/she says it is.
-	 *
-	 * @param transaction DBTransactions
-	 * @return true if it is correct: username and password matches.
-	 * @throws SQLException
-	 *             if there is any database problem.
-	 */
-	public boolean verify(DBTransaction transaction) throws SQLException {
-		return DAORegister.get().get(AccountDAO.class).verify(transaction, this);
-	}
 
 	/**
 	 * Add a login event to database each time player login, even if it
@@ -102,9 +98,10 @@ public class SecuredLoginInfo {
 	 * @param transaction DBTransactions
 	 * @param address the IP address that originated the request.
 	 * @param result 0 failed password, 1 successful login, 2 banned, 3 inactive, 4 blocked, 5 merged
+	 * @param timestamp timestamp
 	 * @throws SQLException if there is any database problem.
 	 */
-	public void addLoginEvent(DBTransaction transaction, InetAddress address, int result) throws SQLException {
+	public void addLoginEvent(DBTransaction transaction, InetAddress address, int result, Timestamp timestamp) throws SQLException {
 		String service = null;
 		try {
 			Configuration conf = Configuration.getConfiguration();
@@ -116,7 +113,7 @@ public class SecuredLoginInfo {
 		} catch (IOException e) {
 			logger.error(e, e);
 		}
-		DAORegister.get().get(LoginEventDAO.class).addLoginEvent(transaction, username, address, service, seed, result);
+		DAORegister.get().get(LoginEventDAO.class).addLoginEvent(transaction, username, address, service, seed, result, timestamp);
 	}
 
 	/**
@@ -158,11 +155,15 @@ public class SecuredLoginInfo {
 	 *             if there is any database problem.
 	 */
 	public boolean isBlocked(DBTransaction transaction) throws SQLException {
-		boolean res = true;
 		LoginEventDAO loginEventDAO = DAORegister.get().get(LoginEventDAO.class);
-		res = loginEventDAO.isAccountBlocked(transaction, username)
-			|| loginEventDAO.isAddressBlocked(transaction, address.getHostAddress());
-		return res;
+		boolean res = loginEventDAO.isAddressBlocked(transaction, address.getHostAddress());
+		if (res) {
+			return res;
+		}
+		if (username == null) {
+			return false;
+		}
+		return loginEventDAO.isAccountBlocked(transaction, username);
 	}
 
 	/**
@@ -200,6 +201,12 @@ public class SecuredLoginInfo {
 	 * @return the decrypted password hash
 	 */
 	public byte[] getDecryptedPasswordHash() {
+		if (!usingSecureChannel) {
+			return password;
+		}
+		if (password == null) {
+			return null;
+		}
 		byte[] b1 = key.decodeByteArray(password);
 		byte[] b2 = Hash.xor(clientNonce, serverNonce);
 		if (b2 == null) {
@@ -225,5 +232,4 @@ public class SecuredLoginInfo {
 		return "SecuredLoginInfo [username=" + username + ", address="
 				+ address + ", seed=" + seed + ", reason=" + reason + "]";
 	}
-
 }

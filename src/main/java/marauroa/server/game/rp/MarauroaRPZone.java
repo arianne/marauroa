@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2011 - Marauroa                    *
+ *                   (C) Copyright 2003-2020 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -16,18 +16,19 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import marauroa.common.Log4J;
 import marauroa.common.game.IRPZone;
 import marauroa.common.game.Perception;
 import marauroa.common.game.RPObject;
 import marauroa.common.game.RPObjectInvalidException;
+import marauroa.server.db.command.DBCommandPriority;
 import marauroa.server.db.command.DBCommandQueue;
 import marauroa.server.game.db.DAORegister;
 import marauroa.server.game.db.RPZoneDAO;
@@ -130,7 +131,7 @@ public class MarauroaRPZone implements IRPZone {
 		this.zoneid = new ID(zoneid);
 		rand.setSeed(new Date().getTime());
 
-		objects = new LinkedHashMap<RPObject.ID, RPObject>();
+		objects = new ConcurrentHashMap<RPObject.ID, RPObject>();
 		modified = new HashSet<RPObject>();
 
 		perception = new Perception(Perception.DELTA, this.zoneid);
@@ -154,12 +155,12 @@ public class MarauroaRPZone implements IRPZone {
 		for (RPObject object : objects.values()) {
 			list.add((RPObject) object.clone());
 		}
-		DBCommandQueue.get().enqueue(new StoreZoneCommand(this, list));
+		DBCommandQueue.get().enqueue(new StoreZoneCommand(this, list), DBCommandPriority.CRITICAL);
 	}
 
 
 	/**
-	 * Load objects in database for this zone that were stored 
+	 * Load objects in database for this zone that were stored
 	 * and waits for the database operation to complete.
 	 */
 	public void onInit() throws Exception {
@@ -336,7 +337,7 @@ public class MarauroaRPZone implements IRPZone {
 								logger.debug("Modifying a non existing object: "+modified_obj);
 							}
 						}
-						
+
 						prebuildDeltaPerception.modified(modified_obj);
 					} catch (Exception e) {
 						logger.error("cannot add object to modified list (object is: ["

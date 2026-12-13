@@ -19,6 +19,7 @@ import marauroa.common.net.message.MessageC2SChooseCharacter;
 import marauroa.common.net.message.MessageS2CChooseCharacterACK;
 import marauroa.common.net.message.MessageS2CChooseCharacterNACK;
 import marauroa.server.db.command.DBCommand;
+import marauroa.server.db.command.DBCommandPriority;
 import marauroa.server.db.command.DBCommandQueue;
 import marauroa.server.game.container.ClientState;
 import marauroa.server.game.container.PlayerEntry;
@@ -50,27 +51,29 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 		MessageC2SChooseCharacter msg = (MessageC2SChooseCharacter) message;
 		try {
 			int clientid = msg.getClientID();
+			PlayerEntry entry = playerContainer.get(msg.getChannel());
 
-			PlayerEntry entry = playerContainer.get(clientid);
-
-			/*
-			 * verify event so that we can trust that it comes from our player
-			 * and that it has completed the login stage.
-			 */
+			// verify event so that we can trust that it comes from our player
+			// and that it has completed the login stage.
 			if (!isValidEvent(msg, entry, ClientState.LOGIN_COMPLETE, ClientState.GAME_BEGIN)) {
 				return;
 			}
 
-			/* We set the character in the entry info */
+			// if we changing to another character mid game
+			if (handlePossiblePreviousCharacter(entry, msg.getCharacter())) {
+				return;
+			}
+
+			// We set the character in the entry info
 			entry.character = msg.getCharacter();
 
 			PlayerEntry oldEntry = playerContainer.getOldEntry(entry);
 			if (oldEntry != null) {
-				if (oldEntry.state == ClientState.GAME_BEGIN) {
+				if ((oldEntry.state == ClientState.GAME_BEGIN) && oldEntry.username.equals(entry.username)) {
 					reownOldEntry(oldEntry, entry);
 					return;
 				} else {
-					logger.warn("Old PlayerEntry exists but is not in state GAME_BEGIN: " + oldEntry);
+					logger.warn("Old PlayerEntry exists but is not in state GAME_BEGIN or username (" + entry.username + ") does not match: " + oldEntry);
 					rejectClient(msg.getChannel(), clientid, entry);
 					playerContainer.getLock().requestWriteLock();
 					logger.debug("Disconnecting " + entry.channel + " with " + entry + " because there is a unexpected old entry.");
@@ -86,6 +89,22 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 		} catch (Exception e) {
 			logger.error("error when processing character event", e);
 		}
+	}
+
+	private boolean handlePossiblePreviousCharacter(PlayerEntry entry, String character) {
+		if (character.equals(entry.character)) {
+			return true;
+		}
+
+		if (entry.character != null) {
+			playerContainer.getLock().requestWriteLock();
+			if (!rpMan.onExit(entry.object)) {
+				rpMan.onTimeout(entry.object);
+			}
+			playerContainer.getLock().releaseLock();
+		}
+
+		return false;
 	}
 
 	private void reownOldEntry(PlayerEntry oldEntry, PlayerEntry entry) {
@@ -114,7 +133,7 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 	 */
 	private void loadAndPlaceInWorld(MessageC2SChooseCharacter msg, int clientid, PlayerEntry entry) {
 		DBCommand command = new LoadActiveCharacterCommand(entry.username, entry.character, this, clientid, msg.getChannel(), msg.getProtocolVersion());
-		DBCommandQueue.get().enqueue(command);
+		DBCommandQueue.get().enqueue(command, DBCommandPriority.CRITICAL);
 	}
 
 	/**
@@ -153,7 +172,7 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 			return;
 		}
 
-		
+
 		/* We restore back the character to the world */
 		playerContainer.getLock().requestWriteLock();
 		completeLoadingCharacterIntoWorld(rpMan, clientid, cmd.getChannel(), entry, object);
@@ -170,18 +189,23 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 		entry.setObject(object);
 
 		/* We ask RP Manager to initialize the object */
-		if(rpMan.onInit(object)) {
-			/* Correct: Character exist */
-			MessageS2CChooseCharacterACK msgChooseCharacterACK = new MessageS2CChooseCharacterACK(channel);
-			msgChooseCharacterACK.setClientID(clientid);
-			msgChooseCharacterACK.setProtocolVersion(entry.getProtocolVersion());
-			netMan.sendMessage(msgChooseCharacterACK);
-
-			/* And finally sets this connection state to GAME_BEGIN */
-			entry.state = ClientState.GAME_BEGIN;
-		} else {
-			logger.warn("RuleProcessor rejected character(" + entry.character + ")");
-			rejectClient(channel, clientid, entry);
+		playerContainer.getLock().requestWriteLock();
+		try {
+			if(rpMan.onInit(object)) {
+				/* Correct: Character exist */
+				MessageS2CChooseCharacterACK msgChooseCharacterACK = new MessageS2CChooseCharacterACK(channel);
+				msgChooseCharacterACK.setClientID(clientid);
+				msgChooseCharacterACK.setProtocolVersion(entry.getProtocolVersion());
+				netMan.sendMessage(msgChooseCharacterACK);
+	
+				/* And finally sets this connection state to GAME_BEGIN */
+				entry.state = ClientState.GAME_BEGIN;
+			} else {
+				logger.warn("RuleProcessor rejected character(" + entry.character + ")");
+				rejectClient(channel, clientid, entry);
+			}
+		} finally {
+			playerContainer.getLock().releaseLock();
 		}
 	}
 
@@ -198,12 +222,11 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 		entry.state = ClientState.LOGIN_COMPLETE;
 
 		/* Error: There is no such character */
-		MessageS2CChooseCharacterNACK msgChooseCharacterNACK = 
+		MessageS2CChooseCharacterNACK msgChooseCharacterNACK =
 			new MessageS2CChooseCharacterNACK(channel);
 
 		msgChooseCharacterNACK.setClientID(clientid);
 		msgChooseCharacterNACK.setProtocolVersion(entry.getProtocolVersion());
 		netMan.sendMessage(msgChooseCharacterNACK);
 	}
-
 }

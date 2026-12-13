@@ -20,6 +20,7 @@ import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.security.GeneralSecurityException;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,7 @@ import marauroa.client.net.TCPNetworkClientManager;
 import marauroa.common.Log4J;
 import marauroa.common.crypto.Hash;
 import marauroa.common.crypto.RSAPublicKey;
+import marauroa.common.crypto.SymmetricKey;
 import marauroa.common.game.AccountResult;
 import marauroa.common.game.CharacterResult;
 import marauroa.common.game.RPAction;
@@ -43,12 +45,14 @@ import marauroa.common.net.message.Message;
 import marauroa.common.net.message.MessageC2SAction;
 import marauroa.common.net.message.MessageC2SChooseCharacter;
 import marauroa.common.net.message.MessageC2SCreateAccount;
+import marauroa.common.net.message.MessageC2SCreateAccountWithToken;
 import marauroa.common.net.message.MessageC2SCreateCharacter;
 import marauroa.common.net.message.MessageC2SKeepAlive;
 import marauroa.common.net.message.MessageC2SLoginRequestKey;
 import marauroa.common.net.message.MessageC2SLoginSendNonceNameAndPassword;
 import marauroa.common.net.message.MessageC2SLoginSendNonceNamePasswordAndSeed;
 import marauroa.common.net.message.MessageC2SLoginSendPromise;
+import marauroa.common.net.message.MessageC2SLoginWithToken;
 import marauroa.common.net.message.MessageC2SLogout;
 import marauroa.common.net.message.MessageC2SOutOfSync;
 import marauroa.common.net.message.MessageC2STransferACK;
@@ -222,6 +226,7 @@ public abstract class ClientFramework {
 	/**
 	 * Retrieves a message from network manager.
 	 *
+	 * @param timeout timeout time in milliseconds
 	 * @return a message
 	 * @throws InvalidVersionException
 	 * @throws TimeoutException
@@ -431,6 +436,146 @@ public abstract class ClientFramework {
 	}
 
 	/**
+	 * Login to server using the given username and password.
+	 *
+	 * @param username
+	 *            player username (may be null)
+	 * @param tokenType
+	 *            type of token (may be null)
+	 * @param token
+	 *            authentication token
+	 * @throws InvalidVersionException
+	 *             if we are not using a compatible version
+	 * @throws TimeoutException
+	 *             if timeout happens while waiting for the message.
+	 * @throws LoginFailedException
+	 *             if login is rejected
+	 * @throws BannedAddressException
+	 */
+	@SuppressWarnings("null")
+	public synchronized void loginWithToken(String username, String tokenType, String token)
+	        throws InvalidVersionException, TimeoutException, LoginFailedException,
+	        BannedAddressException {
+		int received = 0;
+		RSAPublicKey key = null;
+		byte[] clientNonce = null;
+		byte[] serverNonce = null;
+
+		/* Send to server a login request and indicate the game name and version */
+		netMan.addMessage(new MessageC2SLoginRequestKey(null, getGameName(), getVersionNumber()));
+
+		int timeout = TIMEOUT;
+		while (received < 3) {
+			Message msg = getMessage(timeout);
+			// Okay, now  we know that there is a marauroa server responding to the handshake.
+			// We can give it more time for the next steps in case the database is slow.
+			// Loging heavily depends on the database because number of failed logins for both
+			// ip-address and username, banstatus, username&password have to be checked. And
+			// the list of characters needs to be loaded from the database.
+			timeout = TIMEOUT_EXTENDED;
+
+			switch (msg.getType()) {
+				case S2C_INVALIDMESSAGE: {
+					throw new LoginFailedException(((MessageS2CInvalidMessage) msg).getReason());
+				}
+				/* Server sends its public RSA key */
+				case S2C_LOGIN_SENDKEY: {
+					logger.debug("Received Key");
+					key = ((MessageS2CLoginSendKey) msg).getKey();
+
+					clientNonce = Hash.random(Hash.hashLength());
+					Locale locale = Locale.getDefault();
+					netMan.addMessage(new MessageC2SLoginSendPromise(null, Hash.hash(clientNonce), locale.getLanguage()));
+					break;
+				}
+					/* Server sends a random big integer */
+				case S2C_LOGIN_SENDNONCE: {
+					logger.debug("Received Server Nonce");
+					if (serverNonce != null) {
+						throw new LoginFailedException(translate("Already received a serverNonce"));
+					}
+
+					serverNonce = ((MessageS2CLoginSendNonce) msg).getHash();
+					byte[] b1 = Hash.xor(clientNonce, serverNonce);
+					if (b1 == null) {
+						throw new LoginFailedException(translate("Incorrect hash b1"));
+					}
+
+					try {
+						byte[] sessionKey = Hash.random(16);
+						byte[] b3 = Hash.xor(b1, sessionKey);
+						byte[] encryptedSessionKey = key.encodeByteArray(b3);
+						SymmetricKey symmetricKey = new SymmetricKey(sessionKey);
+
+						byte[] initVector = Hash.random(16);
+						byte[] tokenData = token.getBytes("UTF-8");
+						byte[] encryptedToken = symmetricKey.encrypt(initVector, tokenData);
+						netMan.addMessage(new MessageC2SLoginWithToken(null, clientNonce, encryptedSessionKey, initVector, username, tokenType, encryptedToken));
+
+					} catch (UnsupportedEncodingException e) {
+						// UTF-8 encoding is always pressent as per Java specification
+						throw new RuntimeException("Failed to read UTF-8 string", e);
+					} catch (GeneralSecurityException e) {
+						// we expect the required cyphers to be part of Java
+						throw new RuntimeException("Encryption failed", e);
+					}
+
+					break;
+				}
+					/* Server replied with ACK to login operation */
+				case S2C_LOGIN_ACK:
+					logger.debug("Login correct");
+
+					onPreviousLogins(((MessageS2CLoginACK) msg).getPreviousLogins());
+
+					received++;
+					break;
+				/* Server send the character list */
+				case S2C_CHARACTERLIST:
+					logger.debug("Received Character list");
+
+					/*
+					 * We notify client of characters by calling the callback
+					 * method.
+					 */
+					String[] characters = ((MessageS2CCharacterList) msg).getCharacters();
+					onAvailableCharacters(characters);
+					Map<String, RPObject> characterDetails = ((MessageS2CCharacterList) msg).getCharacterDetails();
+					onAvailableCharacterDetails(characterDetails);
+					received++;
+					break;
+				/*
+				 * Server sends the server info message with information about
+				 * versions, homepage, etc...
+				 */
+				case S2C_SERVERINFO:
+					logger.debug("Received Server info");
+					String[] info = ((MessageS2CServerInfo) msg).getContents();
+
+					/* We notify client of this info by calling the callback method. */
+					onServerInfo(info);
+					received++;
+					break;
+				/* Login failed, explain reason on event */
+				case S2C_LOGIN_NACK:
+					MessageS2CLoginNACK msgNACK = (MessageS2CLoginNACK) msg;
+					logger.debug("Login failed. Reason: " + msgNACK.getResolution());
+					throw new LoginFailedException(msgNACK.getResolution(), msgNACK.getResolutionCode());
+
+				/* Login failed, explain reason on event */
+				case S2C_LOGIN_MESSAGE_NACK:
+					MessageS2CLoginMessageNACK msgMessageNACK = (MessageS2CLoginMessageNACK) msg;
+					logger.debug("Login failed. Reason: " + msgMessageNACK.getReason());
+					throw new LoginFailedException(msgMessageNACK.getReason());
+
+				/* If message doesn't match, store it, someone will need it. */
+				default:
+					messages.add(msg);
+			}
+		}
+	}
+
+	/**
 	 * After login allows you to choose a character to play
 	 *
 	 * @param character
@@ -495,13 +640,47 @@ public abstract class ClientFramework {
 
 		netMan.addMessage(msgCA);
 
+		AccountResult result = processAccountCreationResponse(username);
+
+		return result;
+	}
+
+
+	/**
+	 * Request server to create an account with token on server.
+	 *
+	 * @param username
+	 *            the player desired username
+	 * @param tokenType
+	 *            token type
+	 * @param token
+	 * 			  authentication token (usually obtained from 3rd party).
+	 * @return AccountResult
+	 * @throws InvalidVersionException
+	 *             if we are not using a compatible version
+	 * @throws TimeoutException
+	 *             if timeout happens while waiting for the message.
+	 * @throws BannedAddressException
+	 */
+	public synchronized AccountResult createAccountWithToken(String username, String tokenType, String token)
+			throws TimeoutException, InvalidVersionException, BannedAddressException {
+		Locale locale = Locale.getDefault();
+		Message msgCA = new MessageC2SCreateAccountWithToken(null, username, tokenType, token, locale.getLanguage());
+
+		netMan.addMessage(msgCA);
+
+		return processAccountCreationResponse(username);
+	}
+
+	private AccountResult processAccountCreationResponse(String username)
+			throws InvalidVersionException, TimeoutException, BannedAddressException {
 		int received = 0;
-
+		
 		AccountResult result = null;
-
+		
 		while (received != 1) {
 			Message msg = getMessage(TIMEOUT_EXTENDED);
-
+			
 			switch (msg.getType()) {
 				case S2C_INVALIDMESSAGE: {
 					result = new AccountResult(Result.FAILED_EXCEPTION, username);
@@ -510,26 +689,25 @@ public abstract class ClientFramework {
 				/* Account was created */
 				case S2C_CREATEACCOUNT_ACK:
 					logger.debug("Create account ACK");
-
+					
 					MessageS2CCreateAccountACK msgack = (MessageS2CCreateAccountACK) msg;
 					result = new AccountResult(Result.OK_CREATED, msgack.getUsername());
-
+					
 					received++;
 					break;
-
-				/* Account was not created. Reason explained on event. */
+					
+					/* Account was not created. Reason explained on event. */
 				case S2C_CREATEACCOUNT_NACK:
 					logger.debug("Create account NACK");
 					MessageS2CCreateAccountNACK nack = (MessageS2CCreateAccountNACK) msg;
 					result = new AccountResult(nack.getResolutionCode(), username);
-
+					
 					received++;
 					break;
 				default:
 					logger.debug("Unexpected method while waiting for confirmation of account creation: " + msg);
 			}
 		}
-
 		return result;
 	}
 
@@ -673,9 +851,10 @@ public abstract class ClientFramework {
 	public synchronized boolean loop(@SuppressWarnings("unused") int delta) {
 		boolean receivedMessages = false;
 
-		/* Check network for new messages. */
-		messages.addAll(((TCPNetworkClientManager) netMan).getMessages());
-		/* For all the received messages do */
+		// Check network for new messages.
+		((TCPNetworkClientManager) netMan).retrieveMessages(messages);
+
+		// For all the received messages do
 		for (Message msg : messages) {
 			receivedMessages = true;
 
@@ -734,6 +913,9 @@ public abstract class ClientFramework {
 	 * @return true unless it is sure that we are disconnected
 	 */
 	public boolean getConnectionState() {
+		if (netMan == null) {
+			return false;
+		}
 		return netMan.getConnectionState();
 	}
 

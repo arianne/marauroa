@@ -1,0 +1,14 @@
+{
+	"compilerOptions": {
+		"baseUrl": ".",
+		"lib": ["dom", "es2022"],
+		"module": "es2022",
+		"noImplicitOverride": true,
+		"declaration": true,
+		"outDir": "../../build/ts",
+		"rootDir": ".",
+		"sourceMap": true,
+		"strict": true,
+		"target": "es2022"
+	}
+}

@@ -96,7 +96,7 @@ public class RPZoneDAO {
 			int protocolVersion = NetConst.FIRST_VERSION_WITH_MULTI_VERSION_SUPPORT - 1;
 			Object temp = resultSet.getObject("protocol_version");
 			if (temp != null) {
-				protocolVersion = ((Integer) temp).intValue(); 
+				protocolVersion = ((Integer) temp).intValue();
 			}
 			inputSerializer.setProtocolVersion(protocolVersion);
 
@@ -234,6 +234,7 @@ public class RPZoneDAO {
 	 * @throws IOException in case of an input/output error
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void storeRPZone(IRPZone zone) throws IOException, SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -250,6 +251,7 @@ public class RPZoneDAO {
 	 * @return true, if the zone exists; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean hasRPZone(IRPZone.ID zone) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {

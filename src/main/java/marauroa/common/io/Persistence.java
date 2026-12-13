@@ -14,7 +14,6 @@ package marauroa.common.io;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.security.AccessControlException;
 
 import marauroa.common.Log4J;
 import marauroa.common.Logger;
@@ -23,7 +22,7 @@ import marauroa.common.Logger;
 /**
  * Allows transparent access to files. Subclasses implement Persistence for
  * normal and webstart environment.
- * 
+ *
  * @author hendrik
  */
 public abstract class Persistence {
@@ -36,14 +35,17 @@ public abstract class Persistence {
 
 	/**
 	 * Returns the Persistence manager for this environment
-	 * 
+	 *
 	 * @return Persistence
 	 */
 	public static Persistence get() {
 		if (instance == null) {
 			try {
 				System.getProperty("user.home");
-			} catch (AccessControlException e) {
+				// AccessControlException is deprecated for removal
+			} catch (Exception e) {
+				WEB_START_SANDBOX = true;
+			} catch (Error e) {
 				WEB_START_SANDBOX = true;
 			}
 
@@ -66,7 +68,7 @@ public abstract class Persistence {
 
 	/**
 	 * Gets an input stream to this "virtual" file
-	 * 
+	 *
 	 * @param relativeToHome
 	 *            should this file be placed below the users home directory?
 	 * @param basedir
@@ -82,7 +84,7 @@ public abstract class Persistence {
 
 	/**
 	 * Gets an output stream to this "virtual" file
-	 * 
+	 *
 	 * @param relativeToHome
 	 *            should this file be placed below the users home directory?
 	 * @param basedir

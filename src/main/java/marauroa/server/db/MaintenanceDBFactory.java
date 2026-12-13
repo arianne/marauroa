@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2017 - Marauroa                    *
+ *                   (C) Copyright 2021 - Faiumoni e. V.                   *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -9,21 +9,29 @@
  *   (at your option) any later version.                                   *
  *                                                                         *
  ***************************************************************************/
-package marauroa.server.game.messagehandler;
+package marauroa.server.db;
 
-import marauroa.common.Log4J;
-import marauroa.common.net.message.Message;
+import java.util.Properties;
+
+import marauroa.server.db.adapter.DatabaseAdapter;
 
 /**
- * Handles update response messages
+ * direct access to DBTransactions on arbitrary databases.
+ * 
+ * @author hendrik
  */
-class UpdateResponseHandler extends MessageHandler {
-	/** the logger instance. */
-	private static final marauroa.common.Logger logger = Log4J.getLogger(UpdateResponseHandler.class);
+public class MaintenanceDBFactory {
 
-	@Override
-	public void process(Message message) {
-		logger.debug(message);
+	/**
+	 * creates a DBTransaction for the specified database connection
+	 *
+	 * @param conf configuration for database connection
+	 * @return DBTransaction
+	 */
+	public DBTransaction create(Properties conf) {
+		DatabaseAdapter adapter = new AdapterFactory(conf).create();
+		DBTransaction dbtransaction = new DBTransaction(adapter);
+		dbtransaction.setThread(Thread.currentThread());
+		return dbtransaction;
 	}
-
 }

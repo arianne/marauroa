@@ -18,6 +18,7 @@ import java.sql.Timestamp;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -57,16 +58,33 @@ public class LoginEventDAO {
 	 * @param result 0 failed password, 1 successful login, 2 banned, 3 inactive, 4 blocked, 5 merged
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void addLoginEvent(DBTransaction transaction, String username, InetAddress source, String service, String seed, int result) throws SQLException {
+		this.addLoginEvent(transaction, username, source, service, seed, result, new Timestamp(new Date().getTime()));
+	}
 
+	/**
+	 * logs an login attempt
+	 *
+	 * @param transaction DBTransaction
+	 * @param username username
+	 * @param source ip-address
+	 * @param service name of service
+	 * @param seed seed
+	 * @param result 0 failed password, 1 successful login, 2 banned, 3 inactive, 4 blocked, 5 merged
+	 * @param timestamp timestamp
+	 * @throws SQLException in case of an database error
+	 */
+	public void addLoginEvent(DBTransaction transaction, String username, InetAddress source,
+			String service, String seed, int result, Timestamp timestamp) throws SQLException {
 		try {
 			int id = DAORegister.get().get(AccountDAO.class).getDatabasePlayerId(transaction, username);
 			// Note: playerId == -1 means that the player does not exist. We log this anyway to
 			// be able to notice if someone tries to hack accounts by picking	a fixed password
 			// and bruteforcing matching usernames.
 
-			String query = "insert into loginEvent(player_id, address, service, seed, result)"
-				+ " values ([player_id], '[address]', '[service]', '[seed]', [result])";
+			String query = "insert into loginEvent(player_id, address, service, seed, result, timedate)"
+				+ " values ([player_id], '[address]', '[service]', '[seed]', [result], '[timedate]')";
 			Map<String, Object> params = new HashMap<String, Object>();
 			params.put("player_id", Integer.valueOf(id));
 			params.put("address", source.getHostAddress());
@@ -79,6 +97,7 @@ public class LoginEventDAO {
 			} else {
 			    params.put("seed", seed);
 			}
+			params.put("timedate", timestamp);
 			transaction.execute(query, params);
 		} catch (SQLException e) {
 			logger.error("Can't query for player \"" + username + "\"", e);
@@ -90,9 +109,9 @@ public class LoginEventDAO {
 	public static class LoginEvent {
 
 		private long id = -1;
-		
+
 		private long playerId = -1;
-		
+
 		private String service = null;
 
 		/** TCP/IP address of the source of the login message */
@@ -122,7 +141,7 @@ public class LoginEventDAO {
 
 		/**
 		 * Creates a new LoginEvent object
-		 * 
+		 *
 		 * @param id database id
 		 * @param playerId database id of account
 		 * @param service name of service
@@ -178,7 +197,7 @@ public class LoginEventDAO {
 
 		/**
 		 * gets the ip-address
-		 * 
+		 *
 		 * @return ip-address
 		 */
 		public String getAddress() {
@@ -238,7 +257,7 @@ public class LoginEventDAO {
 
 			DateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm");
 			while (resultSet.next()) {
-				LoginEvent event = new LoginEvent(resultSet.getString("address"), 
+				LoginEvent event = new LoginEvent(resultSet.getString("address"),
 						format.format(resultSet.getTimestamp("timedate")), resultSet.getBoolean("result"));
 				list.add(event.toString());
 			}
@@ -272,7 +291,7 @@ public class LoginEventDAO {
 			Map<String, Object> params = new HashMap<String, Object>();
 			params.put("service", service);
 			params.put("player_id", Integer.toString(playerId));
-			
+
 			logger.debug("getLastSuccessfulLoginEvent is executing query " + query);
 
 			ResultSet resultSet = transaction.query(query, params);
@@ -288,7 +307,7 @@ public class LoginEventDAO {
 				return null;
 			}
 			DateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm");
-			LoginEvent event = new LoginEvent(resultSet.getLong("id"), 
+			LoginEvent event = new LoginEvent(resultSet.getLong("id"),
 					resultSet.getLong("player_id"), resultSet.getString("service"),
 					resultSet.getString("address"), format.format(resultSet.getTimestamp("timedate")),
 					resultSet.getBoolean("result"));
@@ -298,7 +317,7 @@ public class LoginEventDAO {
 			logger.error("Can't query for player \"" + playerId + "\"", e);
 			throw e;
 		}
-	}	
+	}
 
 	/**
 	 * gets the amount of failed login attemps
@@ -317,7 +336,7 @@ public class LoginEventDAO {
 			params.put("id", Long.toString(id));
 			params.put("player_id", Integer.toString(playerId));
 			logger.debug("getAmountOfFailedLogins is executing query " + query);
-		
+
 			ResultSet resultSet = transaction.query(query, params);
 			List<Pair<String, Long>> list = new LinkedList<Pair<String, Long>>();
 			while (resultSet.next()) {
@@ -329,7 +348,7 @@ public class LoginEventDAO {
 			logger.error("Can't query for player \"" + playerId + "\"", e);
 			throw e;
 		}
-	}	
+	}
 
 	/**
 	 * checks if this account is temporary blocked because of too many failed login attempts.
@@ -380,7 +399,7 @@ public class LoginEventDAO {
 		int attemps = transaction.querySingleCellInt(query, params);
 		return attemps > TimeoutConf.FAILED_LOGIN_ATTEMPTS_IP;
 	}
-	
+
 
 	/**
 	 * logs an login attempt
@@ -392,6 +411,7 @@ public class LoginEventDAO {
 	 * @param result 0 failed password, 1 successful login, 2 banned, 3 inactive, 4 blocked, 5 merged
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public void addLoginEvent(String username, InetAddress source, String service, String seed, int result) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -401,7 +421,7 @@ public class LoginEventDAO {
 		}
 	}
 
-	
+
 	/**
 	 * gets a list of recent login events
 	 *
@@ -410,6 +430,7 @@ public class LoginEventDAO {
 	 * @return list of login attempts
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public List<String> getLoginEvents(String username, int events) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -429,6 +450,7 @@ public class LoginEventDAO {
 	 * @return true, if this account is blocked; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean isAccountBlocked(String username) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {
@@ -447,6 +469,7 @@ public class LoginEventDAO {
 	 * @return true, if this address is blocked; false otherwise
 	 * @throws SQLException in case of an database error
 	 */
+	@Deprecated
 	public boolean isAddressBlocked(String address) throws SQLException {
 		DBTransaction transaction = TransactionPool.get().beginWork();
 		try {

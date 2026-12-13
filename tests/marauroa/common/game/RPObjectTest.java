@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2012 - Marauroa                    *
+ *                   (C) Copyright 2003-2022 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -26,12 +26,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Iterator;
 
+import org.junit.Before;
+import org.junit.Test;
+
 import marauroa.common.game.Definition.Type;
 import marauroa.common.net.InputSerializer;
 import marauroa.common.net.OutputSerializer;
-
-import org.junit.Before;
-import org.junit.Test;
 
 /**
  * Test unit for RPObject basic functionality.
@@ -203,6 +203,16 @@ public class RPObjectTest {
 		for ( RPObject contained : inslot) {
 			assertTrue(contained.isContained());
 		}
+		inslot.add(new RPObject());
+
+		for (RPObject object : inslot) {
+			for (RPObject object1 : inslot) {
+				if (object == object1) continue; //Skip check against itself
+				if (object.getID().getObjectID() == object1.getID().getObjectID()) {
+					fail("Object IDs must be unique.");
+				}
+			}
+		}
 	}
 
 	/**
@@ -242,7 +252,7 @@ public class RPObjectTest {
 		obj.clearVisible(false);
 		assertTrue(obj.isEmpty());
 	}
-	
+
 	/**
 	 * Test that clearVisible() does not remove private attributes.
 	 */
@@ -260,7 +270,7 @@ public class RPObjectTest {
 		assertTrue("Private attributes should be kept when clearing visible data", testObj.has("private_attr"));
 		assertFalse("Public attributes should be removed when clearing visible data", testObj.has("public_attr"));
 	}
-	
+
 	/**
 	 * Test that clearVisible() does not remove private slots.
 	 */

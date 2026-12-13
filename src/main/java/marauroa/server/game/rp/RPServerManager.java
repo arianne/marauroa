@@ -260,6 +260,53 @@ public class RPServerManager extends Thread {
 	 * @return a Result indicating if account creation was done successfully or not.
 	 */
 	public AccountResult createAccount(String username, String password, String email, String address) {
+		AccountResult creationError = accountCreationPossible(username, address);
+		if (creationError != null) {
+			return creationError;
+		}
+
+		// forward the creation request to the game
+		return ruleProcessor.createAccount(username, password, email);
+	}
+
+	/**
+	 * Create an account for a player in game.
+	 * Uses token instead of password for cases like 3rd party authentication
+	 * (e.g. google sign-in).
+	 *
+	 * @param username
+	 *            username for a new account
+	 * @param tokenType
+	 * 		      token type
+	 * @param token
+	 *            token obtained from 3rd party to verify
+	 * @param address
+	 *            ip address of client
+	 * @return a Result indicating if account creation was done successfully or not.
+	 */
+	public AccountResult createAccountWithToken(String username, String tokenType, String token, String address) {
+		AccountResult creationError = accountCreationPossible(username, address);
+		if (creationError != null) {
+			return creationError;
+		}
+
+		// forward the creation request to the game
+		return ruleProcessor.createAccountWithToken(username, tokenType, token);
+	}
+
+	/**
+	 * Checks if account creation is possible.
+	 * Must be called before delegating to user.
+	 *
+	 * @param username
+	 *            Account username.
+	 * @param address
+	 *            Player's address.
+	 * @return
+	 * Returns AccountResult with error, if account creation is not possible.
+	 * Returns null if account can be created.
+	 */
+	private AccountResult accountCreationPossible(String username, String address) {
 		try {
 			if (!Boolean.parseBoolean(Configuration.getConfiguration().get("allow_account_creation", "true"))) {
 				return new AccountResult(Result.FAILED_CREATE_ON_MAIN_INSTEAD, username);
@@ -281,8 +328,7 @@ public class RPServerManager extends Thread {
 			return new AccountResult(Result.FAILED_EXCEPTION, username);
 		}
 
-		// forward the creation request to the game
-		return ruleProcessor.createAccount(username, password, email);
+		return null;
 	}
 
 	/**
@@ -426,7 +472,7 @@ public class RPServerManager extends Thread {
 
 		for (PlayerEntry entry : playersToRemove) {
 			logger.warn("RP Disconnecting entry: " + entry);
-			
+
 			// Workaround for closed timeout
 			Object c = entry.channel.getInternalChannel();
 			if (c instanceof SocketChannel) {
@@ -435,7 +481,7 @@ public class RPServerManager extends Thread {
 					playerContainer.remove(entry.clientid);
 				}
 			}
-			
+
 			netMan.disconnectClient(entry.channel);
 		}
 	}
@@ -459,6 +505,7 @@ public class RPServerManager extends Thread {
 	 *
 	 * @param object player object
 	 * @return true, to continue, false to prevent logout
+	 * @throws RPObjectNotFoundException if the object does not exist
 	 */
 	public boolean onExit(RPObject object) throws RPObjectNotFoundException {
 		scheduler.clearRPActions(object);
@@ -470,7 +517,12 @@ public class RPServerManager extends Thread {
 		return ruleProcessor.onExit(object);
 	}
 
-	/** This method is called when connection to client is closed */
+	/** 
+	 * This method is called when connection to client is closed
+	 *
+	 * @param object player object
+	 * @throws RPObjectNotFoundException if the object does not exist
+	 */
 	public void onTimeout(RPObject object) throws RPObjectNotFoundException {
 		DebugInterface.get().onTimeout(object);
 		scheduler.clearRPActions(object);
@@ -519,14 +571,24 @@ public class RPServerManager extends Thread {
 		}
 	}
 
-	/** This method is triggered to send content to the clients */
+	/**
+	 * This method is triggered to send content to the clients
+	 *
+	 * @param target player
+	 * @param content content to transfer
+	 */
 	public void transferContent(RPObject target, List<TransferContent> content) {
 		synchronized (contentsToTransfer) {
 			contentsToTransfer.put(target, content);
 		}
 	}
 
-	/** This method is triggered to send content to the clients */
+	/**
+	 * This method is triggered to send content to the clients
+	 *
+	 * @param target player
+	 * @param content content to transfer
+	 */
 	public void transferContent(RPObject target, TransferContent content) {
 		List<TransferContent> list = new LinkedList<TransferContent>();
 		list.add(content);
