@@ -21,6 +21,7 @@ import org.apache.catalina.connector.Connector;
 import org.apache.catalina.core.StandardHost;
 import org.apache.catalina.startup.ContextConfig;
 import org.apache.catalina.startup.Tomcat;
+import org.apache.tomcat.util.modeler.Registry;
 import org.apache.tomcat.util.scan.StandardJarScanner;
 import org.apache.tomcat.websocket.server.WsSci;
 
@@ -64,6 +65,11 @@ public class WebSocketServer {
 		int port = conf.getInt("http_port", -1);
 		if (port < 0) {
 			return;
+		}
+
+		if (WebSocketServer.class.getClassLoader().getClass().getName().equals("com.simontuffs.onejar.JarClassLoader")) {
+			// OneJar's nested resource URLs cannot be used for standard MBean descriptors.
+			Registry.disableRegistry();
 		}
 
 		Tomcat tomcat = new Tomcat();

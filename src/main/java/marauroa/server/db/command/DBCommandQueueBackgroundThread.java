@@ -68,6 +68,10 @@ class DBCommandQueueBackgroundThread implements Runnable {
 
 			checkAndWarnAboutQueueSize(queue);
 		}
+		TransactionPool pool = TransactionPool.get();
+		if (pool != null) {
+			pool.close();
+		}
 	}
 
 	/**

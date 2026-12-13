@@ -24,6 +24,7 @@ public class DBCommandQueueTest {
 	private Object previousQueue;
 	private TransactionPool previousPool;
 	private DBCommandQueue queue;
+	private ControllablePool pool;
 	private CountDownLatch blocker;
 
 	@Before
@@ -36,7 +37,8 @@ public class DBCommandQueueTest {
 		poolInstance.setAccessible(true);
 		previousPool = (TransactionPool) poolInstance.get(null);
 		poolInstance.set(null, null);
-		new ControllablePool().registerGlobally();
+		pool = new ControllablePool();
+		pool.registerGlobally();
 		queue = DBCommandQueue.get();
 		blocker = new CountDownLatch(1);
 	}
@@ -80,6 +82,7 @@ public class DBCommandQueueTest {
 		assertFalse(finishing.isAlive());
 		assertEquals(2, completed.get());
 		queue.finish();
+		assertEquals("Pool must close after queued work, once", 1, pool.closeCount);
 	}
 
 	@Test(timeout = 15000)
@@ -97,8 +100,16 @@ public class DBCommandQueueTest {
 	}
 
 	private static class ControllablePool extends TransactionPool {
+		private int closeCount;
+
 		ControllablePool() {
 			super(new Properties());
+		}
+
+		@Override
+		public void close() {
+			closeCount++;
+			super.close();
 		}
 
 		@Override
