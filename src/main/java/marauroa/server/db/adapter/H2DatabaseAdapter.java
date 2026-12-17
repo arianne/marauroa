@@ -11,10 +11,14 @@
  ***************************************************************************/
 package marauroa.server.db.adapter;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Locale;
 import java.util.Properties;
 
@@ -29,6 +33,9 @@ import marauroa.server.db.DatabaseConnectionException;
  */
 public class H2DatabaseAdapter extends AbstractDatabaseAdapter {
 	private static Logger logger = Log4J.getLogger(H2DatabaseAdapter.class);
+
+	/** last generated key captured by an INSERT on this adapter instance */
+	private int lastInsertId = 0;
 
 	/**
 	 * creates a new H2Adapter
@@ -92,6 +99,91 @@ public class H2DatabaseAdapter extends AbstractDatabaseAdapter {
 			}
 		}
 		return mySql;
+	}
+
+	/**
+	 * Executes an SQL statement and captures any generated row key.
+	 *
+	 * <p>H2 2.x removed {@code LAST_INSERT_ID()}; this override uses
+	 * {@link Statement#RETURN_GENERATED_KEYS} to capture the key instead,
+	 * storing it per adapter instance so callers can retrieve it via
+	 * {@link #getLastInsertId(String, String)}.
+	 */
+	@Override
+	public int execute(String sql) throws SQLException {
+		String mySql = rewriteSql(sql);
+		if ((mySql == null) || mySql.equals("")) {
+			return -3;
+		}
+		int res = -2;
+		Statement statement = connection.createStatement();
+		try {
+			boolean resultType = statement.execute(mySql, Statement.RETURN_GENERATED_KEYS);
+			if (!resultType) {
+				res = statement.getUpdateCount();
+			}
+			ResultSet generatedKeys = statement.getGeneratedKeys();
+			try {
+				if (generatedKeys.next()) {
+					Object key = generatedKeys.getObject(1);
+					if (key instanceof Number) {
+						lastInsertId = ((Number) key).intValue();
+					}
+				}
+			} finally {
+				generatedKeys.close();
+			}
+		} finally {
+			statement.close();
+		}
+		return res;
+	}
+
+	/**
+	 * Executes a parameterised SQL statement and captures any generated row key.
+	 *
+	 * <p>Mirrors {@link #execute(String)} but prepares the statement with stream
+	 * parameters bound via {@link PreparedStatement#setBinaryStream}.
+	 */
+	@Override
+	public int execute(String sql, InputStream... inputStreams) throws SQLException, IOException {
+		String mySql = rewriteSql(sql);
+		int res = -2;
+		PreparedStatement statement = connection.prepareStatement(mySql, Statement.RETURN_GENERATED_KEYS);
+		try {
+			int i = 1; // yes, jdbc starts counting at 1.
+			for (InputStream inputStream : inputStreams) {
+				statement.setBinaryStream(i, inputStream, inputStream.available());
+				i++;
+			}
+			res = statement.executeUpdate();
+			ResultSet generatedKeys = statement.getGeneratedKeys();
+			try {
+				if (generatedKeys.next()) {
+					Object key = generatedKeys.getObject(1);
+					if (key instanceof Number) {
+						lastInsertId = ((Number) key).intValue();
+					}
+				}
+			} finally {
+				generatedKeys.close();
+			}
+		} finally {
+			statement.close();
+		}
+		return res;
+	}
+
+	/**
+	 * Returns the last generated key captured by the most recent INSERT on this adapter.
+	 *
+	 * <p>The value is stored per adapter instance and is never shared across
+	 * independent adapter objects. It remains unchanged after non-generating
+	 * statements such as updates.
+	 */
+	@Override
+	public int getLastInsertId(String table, String idcolumn) throws SQLException {
+		return lastInsertId;
 	}
 
 	@Override

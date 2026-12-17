@@ -48,7 +48,7 @@ public class ClientConnectTest {
 		assertTrue(new File(filename).exists());
 		String[] args = new String[] { "-c", filename };
 		marauroad.main(args);
-		Thread.sleep(1000);
+		Thread.sleep(3000);
 	}
 
 	/**

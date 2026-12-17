@@ -289,7 +289,7 @@ public class AccountDAO {
 
 			String status = null;
 			if (result.next()) {
-				status = result.getString("status");
+				status = normalizeAccountStatus(result.getString("status"));
 				if (status.equals("active")) {
 					if (result.getString("reason") != null) {
 						status = "banned";
@@ -325,7 +325,7 @@ public class AccountDAO {
 
 			String res = null;
 			if (result.next()) {
-				String status = result.getString("status");
+				String status = normalizeAccountStatus(result.getString("status"));
 				String reason = result.getString("reason");
 				String expire = result.getString("expire");
 				if (reason != null) {
@@ -891,6 +891,33 @@ public class AccountDAO {
 			addBan(transaction, username, reason, expire);
 		} finally {
 			TransactionPool.get().commit(transaction);
+		}
+	}
+
+	/**
+	 * Normalizes a fixed-domain account status value by stripping trailing
+	 * whitespace padding that may be added by CHAR(N) columns (e.g. H2 2.5.252
+	 * pads CHAR(8) to its full width). Only the four recognized domain values
+	 * are normalized: {@code active}, {@code inactive}, {@code banned}, and
+	 * {@code merged}. Any other value is returned unchanged, preserving
+	 * free-form or unknown content.
+	 *
+	 * @param status the raw status string from the database, may be {@code null}
+	 * @return the normalized status string, or {@code null} if the input is {@code null}
+	 */
+	private static String normalizeAccountStatus(String status) {
+		if (status == null) {
+			return null;
+		}
+		String trimmed = status.trim();
+		switch (trimmed) {
+			case "active":
+			case "inactive":
+			case "banned":
+			case "merged":
+				return trimmed;
+			default:
+				return status;
 		}
 	}
 }

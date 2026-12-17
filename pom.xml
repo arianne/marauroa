@@ -151,6 +151,8 @@
                     <workingDirectory>${project.build.directory}/test-working-directory</workingDirectory>
                     <systemPropertyVariables>
                         <java.awt.headless>true</java.awt.headless>
+                        <h2.driver.old>${project.build.directory}/h2-drivers/h2-1.4.198.jar</h2.driver.old>
+                        <h2.driver.new>${project.build.directory}/h2-drivers/h2-2.5.252.jar</h2.driver.new>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
@@ -199,6 +201,29 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.0.2</version>
                 <executions>
+                    <execution>
+                        <id>stage-h2-test-drivers</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>copy</goal></goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.h2database</groupId>
+                                    <artifactId>h2</artifactId>
+                                    <version>1.4.198</version>
+                                    <outputDirectory>${project.build.directory}/h2-drivers</outputDirectory>
+                                    <destFileName>h2-1.4.198.jar</destFileName>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.h2database</groupId>
+                                    <artifactId>h2</artifactId>
+                                    <version>2.5.252</version>
+                                    <outputDirectory>${project.build.directory}/h2-drivers</outputDirectory>
+                                    <destFileName>h2-2.5.252.jar</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>copy-dependencies</id>
                         <phase>package</phase>
@@ -276,7 +301,7 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <version>1.4.198</version>
+            <version>2.5.252</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
