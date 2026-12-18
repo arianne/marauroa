@@ -473,7 +473,10 @@ public final class H2LegacyMigration {
         String jdbcUrl = "jdbc:h2:file:" + urlBase + ";DB_CLOSE_ON_EXIT=FALSE";
         String password = getPassword();
 
-        Class.forName("org.h2.Driver");
+        Class<?> driverClass = Class.forName("org.h2.Driver");
+        Map<String, String> allVersions = new java.util.HashMap<>(APPROVED_EXPORT_ARTIFACTS);
+        allVersions.put(IMPORT_VERSION, IMPORT_ARTIFACT_HASH);
+        verifyExpectedDriverArtifact(driverClass, expectedVersion, allVersions.get(expectedVersion));
         try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password)) {
             String actualVersion = H2MigrationManifest.detectNumericVersion(conn);
             if (!actualVersion.equals(expectedVersion)) {
