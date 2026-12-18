@@ -206,8 +206,7 @@ public final class H2MigrationManifest {
 
         // Compare the actual next allocation and increment for every logical identity column.
         // MAX(id) remains a row diagnostic; it is deliberately unrelated to allocation state.
-        String migratedVer = detectNumericVersion(migrated);
-        if (migratedVer.startsWith("2.")) {
+        if (migratedVersion.startsWith("2.")) {
             Map<String, Long> sourceNext = new LinkedHashMap<>();
             for (String key : source.stringPropertyNames()) {
                 if (key.startsWith("seq.") && !key.startsWith("seq.increment.")) {
