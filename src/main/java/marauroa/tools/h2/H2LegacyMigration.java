@@ -26,12 +26,24 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * Explicit two-command offline H2 database conversion tool.
+ * Explicit offline H2 database conversion and query tool.
  *
  * <p>Commands:
  * <pre>
  *   export &lt;source.mv.db&gt; &lt;output-dir&gt; &lt;expected-old-version&gt; &lt;jdbc-user&gt; [--allow-card-non-keywords]
  *   import &lt;export-dir&gt;   &lt;target.mv.db&gt; &lt;expected-new-version&gt; &lt;jdbc-user&gt; [--allow-card-non-keywords]
+ *   query  &lt;db.mv.db&gt;     &lt;expected-version&gt; &lt;user&gt; &lt;sql&gt;
+ * </pre>
+ *
+ * <p><b>Test-only flags (do not use in production):</b>
+ * <pre>
+ *   import ... --test-force-close-failure
+ *       Forces the target JDBC close to throw after the real close succeeds.
+ *       Verifies that the success report is not published on close failure.
+ *
+ *   import ... --test-force-report-publication-failure
+ *       Forces an IOException before atomic publication of the pending report.
+ *       Verifies that no success marker is left behind on publication failure.
  * </pre>
  *
  * <p>The JDBC password is read from the environment variable {@code H2_MIGRATION_PASSWORD}.
@@ -67,7 +79,7 @@ public final class H2LegacyMigration {
      */
     public static void main(String[] args) {
         if (args.length < 1) {
-            System.err.println("Usage: H2LegacyMigration export|import ...");
+            System.err.println("Usage: H2LegacyMigration export|import|query ...");
             System.exit(1);
         }
         int rc;
