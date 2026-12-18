@@ -219,7 +219,7 @@ public final class H2MigrationManifest {
                 System.out.println("Note: source DB uses table-based generators (no identity columns);"
                         + " generator state is verified through its data digest.");
             } else {
-                Map<String, Long> actualNext = captureIdentityBases(migrated);
+                Map<String, Long> actualNext = captureSequences(migrated);
                 Map<String, Long> actualIncrements = captureIdentityIncrements(migrated);
                 List<String> seqMismatches = new ArrayList<>();
                 if (!sourceNext.keySet().equals(actualNext.keySet())) {
@@ -549,11 +549,6 @@ public final class H2MigrationManifest {
             }
         }
         return result;
-    }
-
-    /** Returns the actual next allocation for every H2 2.x identity column. */
-    static Map<String, Long> captureIdentityBases(Connection connection) throws SQLException {
-        return captureSequences(connection);
     }
 
     private static Long maxPrimaryKeyValue(Connection connection, String table) throws SQLException {
