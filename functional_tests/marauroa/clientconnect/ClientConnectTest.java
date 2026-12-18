@@ -21,6 +21,8 @@ import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+
 import marauroa.client.ClientFramework;
 import marauroa.client.LoginFailedException;
 import marauroa.common.game.AccountResult;
@@ -30,6 +32,7 @@ import marauroa.common.game.Result;
 import marauroa.common.net.message.MessageS2CPerception;
 import marauroa.common.net.message.TransferContent;
 import marauroa.helper.ResetMarauroaSingleton;
+import marauroa.server.db.TransactionPool;
 import marauroa.server.marauroad;
 
 /**
@@ -63,6 +66,9 @@ public class ClientConnectTest {
 	public static void afterclass() throws IllegalArgumentException, SecurityException,
 			IllegalAccessException, NoSuchFieldException {
 		ResetMarauroaSingleton.sysoutthreads();
+		Field poolField = TransactionPool.class.getDeclaredField("dbtransactionPool");
+		poolField.setAccessible(true);
+		poolField.set(null, null);
 	}
 
 	/**
