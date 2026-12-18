@@ -589,7 +589,19 @@ public final class H2LegacyMigration {
     }
 
     private static String sha256(Path file) throws Exception {
-        return sha256(Files.readAllBytes(file));
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] buf = new byte[65536];
+        try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(file))) {
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                md.update(buf, 0, n);
+            }
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : md.digest()) {
+            hex.append(String.format("%02x", b & 0xff));
+        }
+        return hex.toString();
     }
 
     static String sha256(byte[] bytes) throws Exception {
@@ -606,7 +618,8 @@ public final class H2LegacyMigration {
             String expectedVersion, String expectedArtifactHash) throws Exception {
         if (expectedArtifactHash == null) {
             throw new IOException("Unsupported H2 provider version " + expectedVersion
-                    + "; export supports only 1.4.198/2.2.220 and import only 2.5.252");
+                    + "; export supports 1.4.198/2.2.220, import supports 2.5.252,"
+                    + " query supports 1.4.198/2.2.220/2.5.252");
         }
         java.security.CodeSource codeSource = driverClass.getProtectionDomain().getCodeSource();
         if (codeSource == null || codeSource.getLocation() == null) {
