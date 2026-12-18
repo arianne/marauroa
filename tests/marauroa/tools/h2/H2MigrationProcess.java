@@ -146,6 +146,36 @@ public final class H2MigrationProcess {
     public static Result runDaoExtend(Path h2JarPath, Path dbFile, String expectedVersion,
             String jdbcUser, String password,
             long minAccountId, long minObjectId) throws IOException, InterruptedException {
+        List<String> args = new ArrayList<>();
+        args.add(dbFile.toAbsolutePath().toString());
+        args.add(expectedVersion);
+        args.add(jdbcUser);
+        args.add(Long.toString(minAccountId));
+        args.add(Long.toString(minObjectId));
+        return invokeMain(h2JarPath, password, H2DaoExtensionHelper.class.getName(), args);
+    }
+
+    /** Executes explicit SQL against an isolated synthetic fixture using one H2 driver. */
+    public static Result runSql(Path h2JarPath, Path dbFile, String jdbcUser,
+            String password, String sql) throws IOException, InterruptedException {
+        String base = dbFile.toAbsolutePath().toString();
+        base = base.substring(0, base.length() - ".mv.db".length());
+        return invokeMain(h2JarPath, password, "org.h2.tools.Shell", List.of(
+                "-url", "jdbc:h2:file:" + base + ";DB_CLOSE_ON_EXIT=FALSE",
+                "-user", jdbcUser,
+                "-password", password == null ? "" : password,
+                "-sql", sql));
+    }
+
+    /** Advances identity state in an isolated old fixture through real DAO operations. */
+    public static Result runIdentitySourceFixture(Path h2JarPath, Path dbFile, String password)
+            throws IOException, InterruptedException {
+        return invokeMain(h2JarPath, password, H2IdentitySourceFixture.class.getName(),
+                List.of(dbFile.toAbsolutePath().toString()));
+    }
+
+    private static Result invokeMain(Path h2JarPath, String password, String mainClass,
+            List<String> args) throws IOException, InterruptedException {
         String javaExe = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
         String classpath = buildClasspath(h2JarPath.toAbsolutePath().toString());
 
@@ -153,12 +183,8 @@ public final class H2MigrationProcess {
         command.add(javaExe);
         command.add("-cp");
         command.add(classpath);
-        command.add(H2DaoExtensionHelper.class.getName());
-        command.add(dbFile.toAbsolutePath().toString());
-        command.add(expectedVersion);
-        command.add(jdbcUser);
-        command.add(Long.toString(minAccountId));
-        command.add(Long.toString(minObjectId));
+        command.add(mainClass);
+        command.addAll(args);
 
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.environment().put("H2_MIGRATION_PASSWORD", password != null ? password : "");

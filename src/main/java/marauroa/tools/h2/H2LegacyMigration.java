@@ -20,6 +20,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -48,6 +49,13 @@ public final class H2LegacyMigration {
     public static final String SOURCE_MANIFEST = "source-manifest.properties";
     /** Output file: written only on successful import. */
     public static final String MIGRATION_REPORT = "migration-report.properties";
+
+    private static final Map<String, String> APPROVED_EXPORT_ARTIFACTS = Map.of(
+            "1.4.198", "32dd6b149cb722aa4c2dd4d40a74a9cd41e32ac59a4e755a66e5753660d61d46",
+            "2.2.220", "978ab863018d3f965e38880571c36293ea8b10a8086194159c4d5d20b50f0a57");
+    private static final String IMPORT_VERSION = "2.5.252";
+    private static final String IMPORT_ARTIFACT_HASH =
+            "90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20";
 
     private H2LegacyMigration() {
     }
@@ -123,8 +131,13 @@ public final class H2LegacyMigration {
                 }
             }
         } else {
-            // Parent exists; create only the final component (not parents)
-            Files.createDirectory(outputDir);
+            // Parent exists; create only the final component, owner-only from creation on POSIX.
+            try {
+                Files.createDirectory(outputDir,
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            } catch (UnsupportedOperationException e) {
+                Files.createDirectory(outputDir);
+            }
         }
 
         // --- Source and output must not share the same directory ---
@@ -155,13 +168,18 @@ public final class H2LegacyMigration {
         String password = getPassword();
 
         System.out.println("Loading H2 driver...");
-        Class.forName("org.h2.Driver");
+        Class<?> driverClass = Class.forName("org.h2.Driver");
+        String actualArtifactHash = verifyExpectedDriverArtifact(
+                driverClass, expectedVersion, APPROVED_EXPORT_ARTIFACTS.get(expectedVersion));
 
         Properties manifest = new Properties();
         manifest.setProperty("source.file", source.toString());
         manifest.setProperty("source.bytes", Long.toString(sourceBytes));
         manifest.setProperty("source.sha256", sourceHashBefore);
+        manifest.setProperty("driver.groupId", "com.h2database");
+        manifest.setProperty("driver.artifactId", "h2");
         manifest.setProperty("driver.expected", expectedVersion);
+        manifest.setProperty("driver.actual.artifact.sha256", actualArtifactHash);
         manifest.setProperty("export.output.dir", outputDir.toString());
 
         System.out.println("Connecting to source: " + urlBase);
@@ -182,6 +200,15 @@ public final class H2LegacyMigration {
             Properties captureProps = H2MigrationManifest.capture(conn, expectedVersion);
             for (String key : captureProps.stringPropertyNames()) {
                 manifest.setProperty("capture." + key, captureProps.getProperty(key));
+            }
+
+            // Pre-create the sensitive SQL file owner-only so its first contents are never exposed
+            // under default permissions. Script.process overwrites this placeholder.
+            try {
+                Files.createFile(scriptFile,
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException e) {
+                Files.createFile(scriptFile);
             }
 
             // Export via Script.process (old H2 static API, via reflection)
@@ -235,6 +262,9 @@ public final class H2LegacyMigration {
             return 2;
         }
         Path exportDir = Paths.get(args[0]).toAbsolutePath().normalize();
+        Path reportFile = exportDir.resolve(MIGRATION_REPORT);
+        // Invalidate only the exact previous report before any new validation or target operation.
+        Files.deleteIfExists(reportFile);
         Path target = Paths.get(args[1]).toAbsolutePath().normalize();
         String expectedVersion = args[2];
         String user = args[3];
@@ -256,7 +286,6 @@ public final class H2LegacyMigration {
 
         Path scriptFile = exportDir.resolve(SCRIPT_FILE);
         Path manifestFile = exportDir.resolve(SOURCE_MANIFEST);
-        Path reportFile = exportDir.resolve(MIGRATION_REPORT);
 
         // --- Manifest completeness check ---
         if (!Files.isRegularFile(manifestFile)) {
@@ -272,21 +301,54 @@ public final class H2LegacyMigration {
             return 1;
         }
 
-        // --- Source and target must not be the same ---
-        String sourcePath = manifest.getProperty("source.file");
-        if (target.toString().equals(sourcePath)) {
+        // --- Source and target must not be the same, and current source bytes must be intact ---
+        String sourcePath = requiredManifestField(manifest, "source.file");
+        long expectedSourceBytes = requiredManifestSize(manifest, "source.bytes");
+        String expectedSourceHash = requiredManifestHash(manifest, "source.sha256");
+        String sourceHashAfter = requiredManifestHash(manifest, "source.sha256.after");
+        if (!expectedSourceHash.equals(sourceHashAfter)) {
+            throw new IOException("Source before/after hashes differ in complete manifest");
+        }
+        String sourceDriverVersion = requiredManifestField(manifest, "driver.expected");
+        if (!sourceDriverVersion.equals(requiredManifestField(manifest, "driver.actual.version"))) {
+            throw new IOException("Complete manifest source driver versions differ");
+        }
+        String expectedSourceArtifact = APPROVED_EXPORT_ARTIFACTS.get(sourceDriverVersion);
+        if (expectedSourceArtifact == null || !expectedSourceArtifact.equals(
+                requiredManifestHash(manifest, "driver.actual.artifact.sha256"))) {
+            throw new IOException("Complete manifest has unapproved source driver artifact identity");
+        }
+        if (!"com.h2database".equals(requiredManifestField(manifest, "driver.groupId"))
+                || !"h2".equals(requiredManifestField(manifest, "driver.artifactId"))) {
+            throw new IOException("Complete manifest must identify the H2 provider coordinates");
+        }
+        Path source = Paths.get(sourcePath).toAbsolutePath().normalize();
+        if (target.equals(source)) {
             System.err.println("ERROR: Import target must be different from the export source");
             return 1;
         }
+        if (!Files.isRegularFile(source) || Files.size(source) != expectedSourceBytes
+                || !expectedSourceHash.equals(sha256(source))) {
+            System.err.println("ERROR: Current source file size or SHA-256 differs from export");
+            return 1;
+        }
 
-        // --- Verify SQL script exists and hash matches manifest ---
+        // --- Verify required script identity, size and hash before creating any target ---
+        if (!SCRIPT_FILE.equals(requiredManifestField(manifest, "script.file"))) {
+            throw new IOException("Complete manifest must identify the expected script.sql");
+        }
+        long expectedScriptBytes = requiredManifestSize(manifest, "script.bytes");
         if (!Files.isRegularFile(scriptFile) || Files.size(scriptFile) == 0L) {
             System.err.println("ERROR: Script file missing or empty: " + scriptFile);
             return 1;
         }
-        String expectedScriptHash = manifest.getProperty("script.sha256");
+        if (Files.size(scriptFile) != expectedScriptBytes) {
+            System.err.println("ERROR: Script size differs from complete manifest");
+            return 1;
+        }
+        String expectedScriptHash = requiredManifestHash(manifest, "script.sha256");
         String actualScriptHash = sha256(scriptFile);
-        if (expectedScriptHash != null && !expectedScriptHash.equals(actualScriptHash)) {
+        if (!expectedScriptHash.equals(actualScriptHash)) {
             System.err.println("ERROR: Script hash mismatch: expected=" + expectedScriptHash
                     + " actual=" + actualScriptHash);
             return 1;
@@ -303,12 +365,17 @@ public final class H2LegacyMigration {
         String password = getPassword();
 
         System.out.println("Loading H2 driver for import...");
-        Class.forName("org.h2.Driver");
+        Class<?> driverClass = Class.forName("org.h2.Driver");
+        String actualArtifactHash = verifyExpectedDriverArtifact(
+                driverClass, expectedVersion, IMPORT_VERSION.equals(expectedVersion)
+                        ? IMPORT_ARTIFACT_HASH : null);
 
         System.out.println("Connecting to new target: " + targetBase);
-        try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password)) {
+        String actualVersion;
+        boolean forceCloseFailure = hasFlag(args, "--test-force-close-failure");
+        try (Connection conn = openTargetConnection(jdbcUrl, user, password, forceCloseFailure)) {
             // Verify new driver version
-            String actualVersion = H2MigrationManifest.detectNumericVersion(conn);
+            actualVersion = H2MigrationManifest.detectNumericVersion(conn);
             System.out.println("Import driver version: " + actualVersion);
 
             if (!actualVersion.equals(expectedVersion)) {
@@ -334,17 +401,38 @@ public final class H2LegacyMigration {
             captureProps.setProperty("import.expected.driver.version", expectedVersion);
 
             H2MigrationManifest.assertPreserved(captureProps, conn);
+        }
 
-            // Write migration report (only on success)
-            Properties report = new Properties();
-            report.setProperty("import.target", target.toString());
-            report.setProperty("import.target.bytes", Long.toString(Files.size(target)));
-            report.setProperty("import.driver.version", actualVersion);
-            report.setProperty("import.script.sha256", actualScriptHash);
-            report.setProperty("import.source.sha256", manifest.getProperty("source.sha256", ""));
-            report.setProperty("import.success", "true");
-            try (OutputStream out = new FileOutputStream(reportFile.toFile())) {
+        // Publish only after validation and orderly target JDBC closure both completed.
+        Properties report = new Properties();
+        report.setProperty("import.target", target.toString());
+        report.setProperty("import.target.bytes", Long.toString(Files.size(target)));
+        report.setProperty("import.driver.version", actualVersion);
+        report.setProperty("import.driver.artifact.sha256", actualArtifactHash);
+        report.setProperty("import.script.sha256", actualScriptHash);
+        report.setProperty("import.source.sha256", manifest.getProperty("source.sha256", ""));
+        report.setProperty("import.success", "true");
+        Path pendingReport = null;
+        try {
+            try {
+                pendingReport = Files.createTempFile(exportDir, ".migration-report-", ".tmp",
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException e) {
+                pendingReport = Files.createTempFile(exportDir, ".migration-report-", ".tmp");
+            }
+            try (OutputStream out = new FileOutputStream(pendingReport.toFile())) {
                 report.store(out, "H2 migration import report");
+            }
+            restrictToOwner(pendingReport);
+            if (hasFlag(args, "--test-force-report-publication-failure")) {
+                throw new IOException("Controlled migration report publication failure");
+            }
+            Files.move(pendingReport, reportFile,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            if (pendingReport != null) {
+                Files.deleteIfExists(pendingReport);
             }
         }
 
@@ -424,6 +512,29 @@ public final class H2LegacyMigration {
 
     // ---- reflection helpers ----
 
+    private static Connection openTargetConnection(String jdbcUrl, String user, String password,
+            boolean forceCloseFailure) throws Exception {
+        Connection connection = DriverManager.getConnection(jdbcUrl, user, password);
+        if (!forceCloseFailure) {
+            return connection;
+        }
+        // Practical regression control: delegate every operation to the real H2 connection and
+        // throw from close() only after the real close succeeded. No database behavior is mocked.
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(
+                H2LegacyMigration.class.getClassLoader(), new Class<?>[] { Connection.class },
+                (proxy, method, methodArgs) -> {
+                    try {
+                        Object result = method.invoke(connection, methodArgs);
+                        if ("close".equals(method.getName()) && method.getParameterCount() == 0) {
+                            throw new java.sql.SQLException("Controlled H2 target close failure");
+                        }
+                        return result;
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
     /**
      * Invokes {@code org.h2.tools.Script.process(Connection, String, String, String)}
      * via reflection to avoid compile-time H2 dependency coupling.
@@ -488,13 +599,64 @@ public final class H2LegacyMigration {
         return hex.toString();
     }
 
-    private static void restrictToOwner(Path path) {
+    private static String verifyExpectedDriverArtifact(Class<?> driverClass,
+            String expectedVersion, String expectedArtifactHash) throws Exception {
+        if (expectedArtifactHash == null) {
+            throw new IOException("Unsupported H2 provider version " + expectedVersion
+                    + "; export supports only 1.4.198/2.2.220 and import only 2.5.252");
+        }
+        java.security.CodeSource codeSource = driverClass.getProtectionDomain().getCodeSource();
+        if (codeSource == null || codeSource.getLocation() == null) {
+            throw new IOException("Loaded H2 Driver has no verifiable code-source artifact");
+        }
+        Path artifact = Paths.get(codeSource.getLocation().toURI()).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(artifact)) {
+            throw new IOException("Loaded H2 Driver code source is not a JAR artifact");
+        }
+        String actualHash = sha256(artifact);
+        if (!expectedArtifactHash.equals(actualHash)) {
+            throw new IOException("Loaded H2 Driver artifact SHA-256 differs from approved "
+                    + expectedVersion + " artifact");
+        }
+        return actualHash;
+    }
+
+    private static String requiredManifestField(Properties manifest, String key) throws IOException {
+        String value = manifest.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IOException("Complete manifest requires " + key);
+        }
+        return value;
+    }
+
+    private static long requiredManifestSize(Properties manifest, String key) throws IOException {
+        try {
+            long value = Long.parseLong(requiredManifestField(manifest, key));
+            if (value <= 0L) {
+                throw new IOException("Complete manifest requires positive " + key);
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IOException("Complete manifest requires numeric " + key, e);
+        }
+    }
+
+    private static String requiredManifestHash(Properties manifest, String key) throws IOException {
+        String value = requiredManifestField(manifest, key);
+        if (!value.matches("[0-9a-f]{64}")) {
+            throw new IOException("Complete manifest requires lowercase SHA-256 " + key);
+        }
+        return value;
+    }
+
+    private static void restrictToOwner(Path path) throws IOException {
         try {
             Set<PosixFilePermission> ownerOnly = PosixFilePermissions.fromString(
                     Files.isDirectory(path) ? "rwx------" : "rw-------");
             Files.setPosixFilePermissions(path, ownerOnly);
-        } catch (UnsupportedOperationException | IOException e) {
-            // Non-POSIX filesystem (e.g. Windows) — skip silently
+        } catch (UnsupportedOperationException e) {
+            // Genuinely non-POSIX filesystem (e.g. Windows) — documented platform fallback.
+            // Real permission failures on supported filesystems must fail the export.
         }
     }
 }

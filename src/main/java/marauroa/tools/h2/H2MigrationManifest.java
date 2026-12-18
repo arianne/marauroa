@@ -18,7 +18,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -90,6 +90,9 @@ public final class H2MigrationManifest {
         Map<String, Long> sequences = captureSequences(connection);
         for (Map.Entry<String, Long> entry : sequences.entrySet()) {
             props.setProperty("seq." + entry.getKey(), Long.toString(entry.getValue()));
+        }
+        for (Map.Entry<String, Long> entry : captureIdentityIncrements(connection).entrySet()) {
+            props.setProperty("seq.increment." + entry.getKey(), Long.toString(entry.getValue()));
         }
 
         // --- Max IDs for auto-increment tables ---
@@ -201,43 +204,46 @@ public final class H2MigrationManifest {
             throw new AssertionError("Max ID mismatches: " + idMismatches);
         }
 
-        // GAP-3: Sequence / identity state comparison
-        // For H2 2.x targets: IDENTITY_BASE must equal max_id + 1 for each identity column.
-        // This verifies sequences were not reset below existing data by the migration.
-        // Skip when source used table-based generators (no seq.* capture entries) — those DBs
-        // (e.g. card DB using card_id generator table) have no H2 IDENTITY columns by design,
-        // and their generator state is verified through the data digest of the generator table.
+        // Compare the actual next allocation and increment for every logical identity column.
+        // MAX(id) remains a row diagnostic; it is deliberately unrelated to allocation state.
         String migratedVer = detectNumericVersion(migrated);
         if (migratedVer.startsWith("2.")) {
-            boolean sourceHadIdentityColumns = source.stringPropertyNames().stream()
-                    .anyMatch(k -> k.startsWith("seq."));
-            if (!sourceHadIdentityColumns) {
-                System.out.println("Note: source DB uses table-based generators (no seq.* capture"
-                        + " entries); skipping H2 IDENTITY column check — generator state verified"
-                        + " via data digest of generator table.");
+            Map<String, Long> sourceNext = new LinkedHashMap<>();
+            for (String key : source.stringPropertyNames()) {
+                if (key.startsWith("seq.") && !key.startsWith("seq.increment.")) {
+                    sourceNext.put(key.substring("seq.".length()),
+                            Long.parseLong(source.getProperty(key)));
+                }
+            }
+            if (sourceNext.isEmpty()) {
+                System.out.println("Note: source DB uses table-based generators (no identity columns);"
+                        + " generator state is verified through its data digest.");
             } else {
-                Map<String, Long> identityBases = captureIdentityBases(migrated);
+                Map<String, Long> actualNext = captureIdentityBases(migrated);
+                Map<String, Long> actualIncrements = captureIdentityIncrements(migrated);
                 List<String> seqMismatches = new ArrayList<>();
-                for (Map.Entry<String, Long> entry : identityBases.entrySet()) {
-                    String table = entry.getKey();
-                    long identityBase = entry.getValue(); // next to allocate
-                    String maxIdKey = "maxid." + table;
-                    String maxIdStr = source.getProperty(maxIdKey);
-                    if (maxIdStr != null) {
-                        long expectedBase = Long.parseLong(maxIdStr) + 1;
-                        if (identityBase != expectedBase) {
-                            seqMismatches.add(table + ": expected identity_base=" + expectedBase
-                                    + " (max_id=" + maxIdStr + "+1) but got=" + identityBase);
-                        }
+                if (!sourceNext.keySet().equals(actualNext.keySet())) {
+                    seqMismatches.add("identity columns expected=" + sourceNext.keySet()
+                            + " actual=" + actualNext.keySet());
+                }
+                for (Map.Entry<String, Long> entry : sourceNext.entrySet()) {
+                    String column = entry.getKey();
+                    Long actualNextValue = actualNext.get(column);
+                    if (!entry.getValue().equals(actualNextValue)) {
+                        seqMismatches.add(column + ": expected next=" + entry.getValue()
+                                + " actual=" + actualNextValue);
+                    }
+                    String expectedIncrement = source.getProperty("seq.increment." + column);
+                    if (expectedIncrement == null) {
+                        seqMismatches.add(column + ": source increment is missing");
+                    } else if (!expectedIncrement.equals(String.valueOf(actualIncrements.get(column)))) {
+                        seqMismatches.add(column + ": expected increment=" + expectedIncrement
+                                + " actual=" + actualIncrements.get(column));
                     }
                 }
                 if (!seqMismatches.isEmpty()) {
                     throw new AssertionError("Sequence / identity state mismatches after migration: "
                             + seqMismatches);
-                }
-                if (identityBases.isEmpty()) {
-                    throw new AssertionError(
-                            "No identity columns found in migrated DB — sequence state cannot be verified");
                 }
             }
         }
@@ -466,10 +472,17 @@ public final class H2MigrationManifest {
             }
             return "text:" + value.toString();
         }
-        // Timestamps: compare by epoch millis
+        if (sqlType == Types.TIMESTAMP_WITH_TIMEZONE
+                || value instanceof OffsetDateTime) {
+            OffsetDateTime timestamp = rs.getObject(col, OffsetDateTime.class);
+            return "timestamp:" + sqlType + ":" + timestamp.toLocalDateTime()
+                    + ":nanos=" + timestamp.getNano()
+                    + ":offset-seconds=" + timestamp.getOffset().getTotalSeconds();
+        }
+        // Timestamp text plus getNanos retains all precision; SQL kind remains significant.
         if (sqlType == Types.TIMESTAMP || value instanceof Timestamp) {
             Timestamp ts = rs.getTimestamp(col);
-            return "timestamp:" + ts.toInstant().toEpochMilli();
+            return "timestamp:" + sqlType + ":" + ts.toLocalDateTime() + ":nanos=" + ts.getNanos();
         }
         // DATE/TIME
         if (sqlType == Types.DATE) {
@@ -488,65 +501,57 @@ public final class H2MigrationManifest {
         return value.getClass().getName() + ":" + value.toString();
     }
 
-    /**
-     * Captures sequence / identity state in a version-aware way.
-     *
-     * <ul>
-     *   <li>H2 1.x: reads {@code CURRENT_VALUE} (last allocated) from
-     *       {@code INFORMATION_SCHEMA.SEQUENCES WHERE SEQUENCE_SCHEMA='PUBLIC'}.
-     *       Keyed by sequence name.</li>
-     *   <li>H2 2.x: reads {@code IDENTITY_BASE} (next to allocate) from
-     *       {@code INFORMATION_SCHEMA.COLUMNS WHERE IS_IDENTITY='YES'}.
-     *       Keyed by {@code TABLE_NAME.COLUMN_NAME}; value = {@code IDENTITY_BASE - 1}
-     *       so both versions return the last-allocated equivalent.</li>
-     * </ul>
-     */
+    /** Captures next allocation, keyed by {@code TABLE_NAME.COLUMN_NAME}. */
     private static Map<String, Long> captureSequences(Connection connection) throws SQLException {
         Map<String, Long> result = new LinkedHashMap<>();
         String version = detectNumericVersion(connection);
-        if (version.startsWith("1.")) {
-            // H2 1.x: INFORMATION_SCHEMA.SEQUENCES has CURRENT_VALUE = last allocated
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery(
-                        "SELECT SEQUENCE_NAME, CURRENT_VALUE FROM INFORMATION_SCHEMA.SEQUENCES"
-                        + " WHERE SEQUENCE_SCHEMA='PUBLIC'")) {
-                while (rs.next()) {
-                    result.put(rs.getString(1), rs.getLong(2));
-                }
-            }
-        } else {
-            // H2 2.x: identity columns tracked via INFORMATION_SCHEMA.COLUMNS.IDENTITY_BASE
-            // IDENTITY_BASE = next value to allocate; subtract 1 to get last-allocated equivalent
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery(
-                        "SELECT TABLE_NAME, COLUMN_NAME, IDENTITY_BASE"
-                        + " FROM INFORMATION_SCHEMA.COLUMNS"
-                        + " WHERE TABLE_SCHEMA='PUBLIC' AND IS_IDENTITY='YES'")) {
-                while (rs.next()) {
-                    String key = rs.getString(1) + "." + rs.getString(2);
-                    long identityBase = rs.getLong(3);
-                    result.put(key, identityBase - 1); // last-allocated equivalent
-                }
+        String sql = version.startsWith("1.")
+                ? "SELECT COLUMNS.TABLE_NAME, COLUMNS.COLUMN_NAME,"
+                + " SEQUENCES.CURRENT_VALUE + SEQUENCES.INCREMENT"
+                + " FROM INFORMATION_SCHEMA.COLUMNS COLUMNS"
+                + " JOIN INFORMATION_SCHEMA.SEQUENCES SEQUENCES"
+                + " ON COLUMNS.SEQUENCE_NAME=SEQUENCES.SEQUENCE_NAME"
+                + " WHERE COLUMNS.TABLE_SCHEMA='PUBLIC'"
+                : "SELECT TABLE_NAME, COLUMN_NAME, IDENTITY_BASE"
+                + " FROM INFORMATION_SCHEMA.COLUMNS"
+                + " WHERE TABLE_SCHEMA='PUBLIC' AND IS_IDENTITY='YES'";
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                result.put(rs.getString(1).toUpperCase(Locale.ROOT) + "."
+                        + rs.getString(2).toUpperCase(Locale.ROOT), rs.getLong(3));
             }
         }
         return result;
     }
 
-    /**
-     * Returns identity bases for all identity columns in a H2 2.x database.
-     * Key = TABLE_NAME, value = IDENTITY_BASE (next value to allocate).
-     */
-    static Map<String, Long> captureIdentityBases(Connection connection) throws SQLException {
+    /** Captures identity increment semantics with the same per-column keys. */
+    private static Map<String, Long> captureIdentityIncrements(Connection connection)
+            throws SQLException {
         Map<String, Long> result = new LinkedHashMap<>();
+        String version = detectNumericVersion(connection);
+        String sql = version.startsWith("1.")
+                ? "SELECT COLUMNS.TABLE_NAME, COLUMNS.COLUMN_NAME, SEQUENCES.INCREMENT"
+                + " FROM INFORMATION_SCHEMA.COLUMNS COLUMNS"
+                + " JOIN INFORMATION_SCHEMA.SEQUENCES SEQUENCES"
+                + " ON COLUMNS.SEQUENCE_NAME=SEQUENCES.SEQUENCE_NAME"
+                + " WHERE COLUMNS.TABLE_SCHEMA='PUBLIC'"
+                : "SELECT TABLE_NAME, COLUMN_NAME, IDENTITY_INCREMENT"
+                + " FROM INFORMATION_SCHEMA.COLUMNS"
+                + " WHERE TABLE_SCHEMA='PUBLIC' AND IS_IDENTITY='YES'";
         try (Statement stmt = connection.createStatement();
-             ResultSet rs = stmt.executeQuery(
-                    "SELECT TABLE_NAME, IDENTITY_BASE FROM INFORMATION_SCHEMA.COLUMNS"
-                    + " WHERE TABLE_SCHEMA='PUBLIC' AND IS_IDENTITY='YES'")) {
+             ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
-                result.put(rs.getString(1).toUpperCase(Locale.ROOT), rs.getLong(2));
+                result.put(rs.getString(1).toUpperCase(Locale.ROOT) + "."
+                        + rs.getString(2).toUpperCase(Locale.ROOT), rs.getLong(3));
             }
         }
         return result;
+    }
+
+    /** Returns the actual next allocation for every H2 2.x identity column. */
+    static Map<String, Long> captureIdentityBases(Connection connection) throws SQLException {
+        return captureSequences(connection);
     }
 
     private static Long maxPrimaryKeyValue(Connection connection, String table) throws SQLException {

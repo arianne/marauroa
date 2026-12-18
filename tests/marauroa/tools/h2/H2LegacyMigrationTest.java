@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeNotNull;
 
 import java.io.InputStream;
@@ -52,6 +53,7 @@ public class H2LegacyMigrationTest {
     public TemporaryFolder tmp = new TemporaryFolder();
 
     private Path oldH2Jar;
+    private Path midH2Jar;
     private Path newH2Jar;
     private Path fixtureSource;
 
@@ -59,13 +61,17 @@ public class H2LegacyMigrationTest {
     public void setUp() throws Exception {
         // Resolve H2 JARs from system properties set by Maven
         String oldJarProp = System.getProperty("h2.driver.old");
+        String midJarProp = System.getProperty("h2.driver.mid");
         String newJarProp = System.getProperty("h2.driver.new");
         assumeNotNull("h2.driver.old system property required for migration tests", oldJarProp);
+        assumeNotNull("h2.driver.mid system property required for migration tests", midJarProp);
         assumeNotNull("h2.driver.new system property required for migration tests", newJarProp);
 
         oldH2Jar = Paths.get(oldJarProp);
+        midH2Jar = Paths.get(midJarProp);
         newH2Jar = Paths.get(newJarProp);
         assertTrue("H2 1.4.198 JAR must exist: " + oldH2Jar, Files.isRegularFile(oldH2Jar));
+        assertTrue("H2 2.2.220 JAR must exist: " + midH2Jar, Files.isRegularFile(midH2Jar));
         assertTrue("H2 2.5.252 JAR must exist: " + newH2Jar, Files.isRegularFile(newH2Jar));
 
         // Load the genuine H2 1.4.198 fixture from the test classpath
@@ -163,6 +169,121 @@ public class H2LegacyMigrationTest {
                 result.succeeded());
     }
 
+    @Test
+    public void failedRetryInvalidatesPreviousSuccessReport() throws Exception {
+        Path exportDir = successfulExport("stale-success-export");
+        Path target = tmp.newFolder("stale-success-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result first = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Initial import must succeed: " + first, first.succeeded());
+        Path report = exportDir.resolve(H2LegacyMigration.MIGRATION_REPORT);
+        assertEquals("true", loadProperties(report).getProperty("import.success"));
+
+        H2MigrationProcess.Result retry = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Retry with the existing target must fail: " + retry, retry.succeeded());
+        assertFalse("Failed retry must remove the previous success marker", Files.exists(report));
+    }
+
+    @Test
+    public void targetCloseFailurePreventsSuccessPublication() throws Exception {
+        Path exportDir = successfulExport("close-failure-export");
+        Path target = tmp.newFolder("close-failure-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result result = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD,
+                "--test-force-close-failure");
+        assertFalse("Controlled real JDBC close failure must fail import: " + result,
+                result.succeeded());
+        assertFalse("Close failure must leave no success marker",
+                Files.exists(exportDir.resolve(H2LegacyMigration.MIGRATION_REPORT)));
+    }
+
+    @Test
+    public void reportPublicationFailureLeavesNoSuccessMarker() throws Exception {
+        Path exportDir = successfulExport("publication-failure-export");
+        Path target = tmp.newFolder("publication-failure-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result result = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD,
+                "--test-force-report-publication-failure");
+        assertFalse("Controlled report publication failure must fail import: " + result,
+                result.succeeded());
+        assertFalse("Publication failure must leave no success marker",
+                Files.exists(exportDir.resolve(H2LegacyMigration.MIGRATION_REPORT)));
+    }
+
+    @Test
+    public void exportRejectsUnsupportedMatchingVersion() throws Exception {
+        Path originalExport = successfulExport("unsupported-provider-original-export");
+        Path newSource = tmp.newFolder("unsupported-provider-source").toPath().resolve("new.mv.db");
+        H2MigrationProcess.Result converted = H2MigrationProcess.runImport(
+                newH2Jar, originalExport, newSource, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("New-format source setup must succeed: " + converted, converted.succeeded());
+
+        Path output = tmp.newFolder("unsupported-provider-export").toPath();
+        H2MigrationProcess.Result result = H2MigrationProcess.runExport(
+                newH2Jar, newSource, output, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Export must reject matching metadata outside 1.4.198/2.2.220: " + result,
+                result.succeeded());
+    }
+
+    @Test
+    public void exportRejectsAlteredDriverArtifactIdentity() throws Exception {
+        Path altered = tmp.newFolder("altered-export-driver").toPath().resolve("h2-1.4.198.jar");
+        Files.copy(oldH2Jar, altered);
+        Files.write(altered, new byte[] { 1 }, java.nio.file.StandardOpenOption.APPEND);
+        Path output = tmp.newFolder("altered-export-driver-output").toPath();
+        H2MigrationProcess.Result result = H2MigrationProcess.runExport(
+                altered, fixtureSource, output, OLD_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Matching metadata must not accept altered H2 artifact bytes: " + result,
+                result.succeeded());
+        assertFalse("Altered artifact must not produce a complete manifest",
+                Files.exists(output.resolve(H2LegacyMigration.SOURCE_MANIFEST)));
+    }
+
+    @Test
+    public void importRejectsAlteredDriverArtifactIdentity() throws Exception {
+        Path exportDir = successfulExport("altered-import-driver-export");
+        Path altered = tmp.newFolder("altered-import-driver").toPath().resolve("h2-2.5.252.jar");
+        Files.copy(newH2Jar, altered);
+        Files.write(altered, new byte[] { 1 }, java.nio.file.StandardOpenOption.APPEND);
+        Path target = tmp.newFolder("altered-import-driver-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result result = H2MigrationProcess.runImport(
+                altered, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Matching metadata must not accept altered H2 artifact bytes: " + result,
+                result.succeeded());
+        assertFalse("Altered artifact must be rejected before target creation", Files.exists(target));
+    }
+
+    @Test
+    public void resolvedPinnedDriverArtifactsMatchExpectedHashes() throws Exception {
+        assertEquals("32dd6b149cb722aa4c2dd4d40a74a9cd41e32ac59a4e755a66e5753660d61d46",
+                sha256(oldH2Jar));
+        assertEquals("978ab863018d3f965e38880571c36293ea8b10a8086194159c4d5d20b50f0a57",
+                sha256(midH2Jar));
+        assertEquals("90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20",
+                sha256(newH2Jar));
+    }
+
+    @Test
+    public void ownerOnlyPermissionFailurePropagatesOnPosixFilesystem() throws Exception {
+        org.junit.Assume.assumeTrue(Files.getFileStore(tmp.getRoot().toPath())
+                .supportsFileAttributeView(java.nio.file.attribute.PosixFileAttributeView.class));
+        Path vanishedOutput = tmp.getRoot().toPath().resolve("vanished-permission-target");
+        assertFalse("Permission target must really be absent", Files.exists(vanishedOutput));
+        java.lang.reflect.Method restrict = H2LegacyMigration.class.getDeclaredMethod(
+                "restrictToOwner", Path.class);
+        restrict.setAccessible(true);
+        try {
+            restrict.invoke(null, vanishedOutput);
+            fail("A real POSIX permission-enforcement IOException must propagate");
+        } catch (java.lang.reflect.InvocationTargetException expected) {
+            assertTrue("Expected Files.setPosixFilePermissions failure but got " + expected.getCause(),
+                    expected.getCause() instanceof java.nio.file.NoSuchFileException);
+        }
+        assertFalse("Failed enforcement cannot claim a complete export",
+                Files.exists(vanishedOutput.resolve(H2LegacyMigration.SOURCE_MANIFEST)));
+    }
+
     // ---- Full export → import end-to-end test ----
 
     @Test
@@ -193,6 +314,9 @@ public class H2LegacyMigrationTest {
                 manifest.getProperty("driver.expected"));
         assertEquals("Manifest actual version must be " + OLD_VERSION, OLD_VERSION,
                 manifest.getProperty("driver.actual.version"));
+        assertEquals("Manifest must record the actual loaded artifact identity",
+                "32dd6b149cb722aa4c2dd4d40a74a9cd41e32ac59a4e755a66e5753660d61d46",
+                manifest.getProperty("driver.actual.artifact.sha256"));
 
         // Source hash must not have changed
         String hashAfterExport = sha256(fixtureSource);
@@ -410,6 +534,223 @@ public class H2LegacyMigrationTest {
         System.out.println("daoInsertAfterMigrationAllocatesNonCollidingIds: PASSED");
         System.out.println("  Source max account id=" + maxAccountId + " -> new=" + allocAccountId);
         System.out.println("  Source max object id=" + maxObjectId + " -> new=" + allocObjectId);
+    }
+
+    @Test
+    public void importRejectsMissingScriptHash() throws Exception {
+        assertManifestMutationRejected("missing-script-hash", "script.sha256", null);
+    }
+
+    @Test
+    public void importRejectsMalformedSourceHash() throws Exception {
+        assertManifestMutationRejected("malformed-source-hash", "source.sha256", "not-a-sha256");
+    }
+
+    @Test
+    public void importRejectsTruncatedButCompleteManifest() throws Exception {
+        assertManifestMutationRejected("truncated-complete", "script.bytes", null);
+    }
+
+    @Test
+    public void importRejectsChangedCurrentSource() throws Exception {
+        Path exportDir = successfulExport("changed-source-export");
+        Files.write(fixtureSource, new byte[] { 0 }, java.nio.file.StandardOpenOption.APPEND);
+        Path target = tmp.newFolder("changed-source-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result result = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Import must rehash and reject the changed current source: " + result,
+                result.succeeded());
+        assertFalse("Changed source must be rejected before target creation", Files.exists(target));
+    }
+
+    private void assertManifestMutationRejected(String name, String key, String value)
+            throws Exception {
+        Path exportDir = successfulExport(name + "-export");
+        Path manifestFile = exportDir.resolve(H2LegacyMigration.SOURCE_MANIFEST);
+        Properties manifest = loadProperties(manifestFile);
+        if (value == null) {
+            manifest.remove(key);
+        } else {
+            manifest.setProperty(key, value);
+        }
+        manifest.setProperty("complete", "true");
+        try (OutputStream out = Files.newOutputStream(manifestFile)) {
+            manifest.store(out, "Isolated corrupt-manifest regression");
+        }
+        Path target = tmp.newFolder(name + "-target").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result result = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertFalse("Manifest mutation " + key + " must be rejected: " + result, result.succeeded());
+        assertFalse("Manifest mutation must be rejected before target creation", Files.exists(target));
+    }
+
+    private Path successfulExport(String name) throws Exception {
+        Path exportDir = tmp.newFolder(name).toPath();
+        H2MigrationProcess.Result result = H2MigrationProcess.runExport(
+                oldH2Jar, fixtureSource, exportDir, OLD_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Export must succeed: " + result, result.succeeded());
+        return exportDir;
+    }
+
+    private static Properties loadProperties(Path file) throws Exception {
+        Properties properties = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            properties.load(in);
+        }
+        return properties;
+    }
+
+    @Test
+    public void timestampPrecisionSurvivesMigrationAndSubmillisecondDamageIsDetected() throws Exception {
+        H2MigrationProcess.Result updateSource = H2MigrationProcess.runSql(oldH2Jar, fixtureSource,
+                JDBC_USER, JDBC_PASSWORD,
+                "UPDATE ACCOUNTBAN SET TIMEDATE=TIMESTAMP '2026-12-17 08:15:36.123456000',"
+                + " EXPIRE=TIMESTAMP '2026-12-17 08:15:36.123457000' WHERE ID=1");
+        assertTrue("Old-driver precise timestamp setup must succeed: " + updateSource,
+                updateSource.succeeded());
+
+        Path exportDir = tmp.newFolder("timestamp-export").toPath();
+        H2MigrationProcess.Result exportResult = H2MigrationProcess.runExport(
+                oldH2Jar, fixtureSource, exportDir, OLD_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Export must succeed: " + exportResult, exportResult.succeeded());
+        Path targetFile = tmp.newFolder("timestamp-import").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result importResult = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, targetFile, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Nanosecond timestamps must survive conversion: " + importResult,
+                importResult.succeeded());
+
+        Properties manifest = new Properties();
+        try (InputStream in = Files.newInputStream(
+                exportDir.resolve(H2LegacyMigration.SOURCE_MANIFEST))) {
+            manifest.load(in);
+        }
+        Properties sourceCapture = sourceCapture(manifest);
+        String base = targetFile.toString().replaceFirst("\\.mv\\.db$", "");
+        try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
+                "jdbc:h2:file:" + base, JDBC_USER, JDBC_PASSWORD);
+             java.sql.Statement statement = connection.createStatement();
+             java.sql.ResultSet timestamps = statement.executeQuery(
+                     "SELECT TIMEDATE, EXPIRE FROM ACCOUNTBAN WHERE ID=1")) {
+            assertTrue(timestamps.next());
+            java.sql.Timestamp timedate = timestamps.getTimestamp(1);
+            java.sql.Timestamp expire = timestamps.getTimestamp(2);
+            assertEquals("New driver must return complete nanoseconds", 123456000,
+                    timedate.getNanos());
+            assertEquals("Same-millisecond control must differ below one millisecond", 123457000,
+                    expire.getNanos());
+            assertEquals("Both precise values must share the same epoch millisecond",
+                    timedate.toInstant().toEpochMilli(), expire.toInstant().toEpochMilli());
+            H2MigrationManifest.assertPreserved(sourceCapture, connection);
+
+            try (java.sql.Statement damage = connection.createStatement()) {
+                damage.executeUpdate("UPDATE ACCOUNTBAN SET TIMEDATE="
+                        + "TIMESTAMP '2026-12-17 08:15:36.123457000' WHERE ID=1");
+            }
+            boolean mismatchDetected = false;
+            try {
+                H2MigrationManifest.assertPreserved(sourceCapture, connection);
+            } catch (AssertionError expected) {
+                mismatchDetected = true;
+            }
+            assertTrue("A one-microsecond change in the converted copy must be detected",
+                    mismatchDetected);
+        }
+    }
+
+    private static Properties sourceCapture(Properties manifest) {
+        Properties capture = new Properties();
+        for (String key : manifest.stringPropertyNames()) {
+            if (key.startsWith("capture.")) {
+                capture.setProperty(key.substring("capture.".length()), manifest.getProperty(key));
+            }
+        }
+        capture.setProperty("import.expected.driver.version", NEW_VERSION);
+        return capture;
+    }
+
+    @Test
+    public void h2220IdentityGapUsesActualNextAllocation() throws Exception {
+        Path source = tmp.newFolder("h2220-source").toPath().resolve("identity.mv.db");
+        H2MigrationProcess.Result setup = H2MigrationProcess.runSql(midH2Jar, source,
+                JDBC_USER, JDBC_PASSWORD,
+                "CREATE TABLE SAMPLE(ID BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,"
+                + " PAYLOAD VARCHAR(16));"
+                + " INSERT INTO SAMPLE(PAYLOAD) VALUES('first');"
+                + " INSERT INTO SAMPLE(PAYLOAD) VALUES('deleted');"
+                + " SET AUTOCOMMIT FALSE;"
+                + " INSERT INTO SAMPLE(PAYLOAD) VALUES('rollback');"
+                + " ROLLBACK; SET AUTOCOMMIT TRUE;"
+                + " DELETE FROM SAMPLE WHERE PAYLOAD='deleted'");
+        assertTrue("H2 2.2.220 identity-gap setup must succeed: " + setup, setup.succeeded());
+        Path exportDir = tmp.newFolder("h2220-export").toPath();
+        H2MigrationProcess.Result exported = H2MigrationProcess.runExport(
+                midH2Jar, source, exportDir, "2.2.220", JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Approved H2 2.2.220 export must succeed: " + exported, exported.succeeded());
+        Properties manifest = loadProperties(exportDir.resolve(H2LegacyMigration.SOURCE_MANIFEST));
+        assertEquals("4", manifest.getProperty("capture.seq.SAMPLE.ID"));
+        assertEquals("1", manifest.getProperty("capture.seq.increment.SAMPLE.ID"));
+        assertEquals("1", manifest.getProperty("capture.maxid.SAMPLE"));
+
+        Path target = tmp.newFolder("h2220-target").toPath().resolve("identity.mv.db");
+        H2MigrationProcess.Result imported = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, target, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("H2 2.2.220 conversion must preserve actual identity state: " + imported,
+                imported.succeeded());
+        H2MigrationProcess.Result allocated = H2MigrationProcess.runSql(newH2Jar, target,
+                JDBC_USER, JDBC_PASSWORD, "INSERT INTO SAMPLE(PAYLOAD) VALUES('next')");
+        assertTrue("Allocation after conversion must succeed: " + allocated, allocated.succeeded());
+        H2MigrationProcess.Result query = H2MigrationProcess.runQuery(newH2Jar, target,
+                NEW_VERSION, JDBC_USER, JDBC_PASSWORD,
+                "SELECT ID FROM SAMPLE WHERE PAYLOAD='next'");
+        assertTrue(query.succeeded());
+        assertEquals("Next allocation must be exactly four, not MAX(id)+1",
+                "4", query.stdout.trim());
+    }
+
+    @Test
+    public void migrationPreservesAdvancedIdentityAfterRollbackAndDaoDelete() throws Exception {
+        String originalHash = sha256(fixtureSource);
+        H2MigrationProcess.Result sourceResult = H2MigrationProcess.runIdentitySourceFixture(
+                oldH2Jar, fixtureSource, JDBC_PASSWORD);
+        assertTrue("Real DAO identity setup must succeed: " + sourceResult, sourceResult.succeeded());
+        Properties sourceState = new Properties();
+        sourceState.load(new StringReader(sourceResult.stdout));
+        long nextObjectId = Long.parseLong(sourceState.getProperty("source.next.object.id"));
+        assertEquals("Rolled-back allocation must advance the old identity", 4L, nextObjectId);
+
+        Path exportDir = tmp.newFolder("identity-gap-export").toPath();
+        H2MigrationProcess.Result exportResult = H2MigrationProcess.runExport(
+                oldH2Jar, fixtureSource, exportDir, OLD_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Export must succeed: " + exportResult, exportResult.succeeded());
+        Properties manifest = new Properties();
+        try (InputStream in = Files.newInputStream(
+                exportDir.resolve(H2LegacyMigration.SOURCE_MANIFEST))) {
+            manifest.load(in);
+        }
+        assertEquals("Capture must record the source next allocation, not MAX(id)+1",
+                Long.toString(nextObjectId), manifest.getProperty("capture.seq.RPOBJECT.OBJECT_ID"));
+        assertEquals("1", manifest.getProperty("capture.maxid.RPOBJECT"));
+
+        Path targetFile = tmp.newFolder("identity-gap-import").toPath().resolve("migrated.mv.db");
+        H2MigrationProcess.Result importResult = H2MigrationProcess.runImport(
+                newH2Jar, exportDir, targetFile, NEW_VERSION, JDBC_USER, JDBC_PASSWORD);
+        assertTrue("Migration must preserve actual next allocation: " + importResult,
+                importResult.succeeded());
+
+        H2MigrationProcess.Result daoResult = H2MigrationProcess.runDaoExtend(
+                newH2Jar, targetFile, NEW_VERSION, JDBC_USER, JDBC_PASSWORD, 4L, 1L);
+        assertTrue("DAO extension must succeed: " + daoResult, daoResult.succeeded());
+        Properties daoOut = new Properties();
+        daoOut.load(new StringReader(daoResult.stdout));
+        assertEquals("Next object ID must be exactly the old source allocation state",
+                nextObjectId, Long.parseLong(daoOut.getProperty("extend.object.id")));
+
+        URL original = H2LegacyMigrationTest.class.getResource(
+                "/legacy-h2-1.4.198/marauroa.mv.db");
+        try (InputStream in = original.openStream()) {
+            assertEquals("Committed original fixture must remain byte-identical",
+                    originalHash, H2LegacyMigration.sha256(in.readAllBytes()));
+        }
     }
 
     // ---- utilities ----

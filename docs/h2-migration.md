@@ -16,6 +16,16 @@ explicitly supplied synthetic test fixtures or operator-provided copies.
   compiled classes)
 - H2 1.4.198 JAR (for the export step)
 - H2 2.5.252 JAR (for the import step)
+- H2 2.2.220 JAR only when exporting a supported 2.2.220 source
+- Exact approved provider artifacts. The tool checks both `H2VERSION()` and the SHA-256
+  of the actually loaded `org.h2.Driver` code-source JAR; caller labels and filenames are
+  not sufficient. The expected SHA-256 values are:
+
+  | H2 version | `com.h2database:h2` JAR SHA-256 |
+  | --- | --- |
+  | 1.4.198 | `32dd6b149cb722aa4c2dd4d40a74a9cd41e32ac59a4e755a66e5753660d61d46` |
+  | 2.2.220 | `978ab863018d3f965e38880571c36293ea8b10a8086194159c4d5d20b50f0a57` |
+  | 2.5.252 | `90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20` |
 - The application server must be **completely stopped** before operating on its database
 
 ## Command grammar
@@ -68,6 +78,10 @@ java -cp <new-driver-jar>:<marauroa-jar>:<other-deps> \
 
 - `<staging-dir>`: the same directory produced by the export step. Must contain
   a `script.sql` and a completed `source-manifest.properties` (`complete=true`).
+  The original owned source copy must still be present at its recorded path: import
+  revalidates its current size and SHA-256, along with every required source/script
+  provenance field, before creating a target. A moved, missing, changed, or replaced
+  source copy is rejected; the saved path string is not treated as proof of identity.
 - `<new-target.mv.db>`: absolute path for the new database file. Must **not** exist.
   The import creates it from scratch and never overlays an existing file.
 - `2.5.252`: required exact numeric version for the new driver.
@@ -84,13 +98,21 @@ Export produces:
 
 Import produces:
 - `<new-target.mv.db>` — the converted database opened successfully by H2 2.5.252
-- `<staging-dir>/migration-report.properties` — written last, only on full success
+- `<staging-dir>/migration-report.properties` — atomically published last, only after
+  all validation and orderly target JDBC resource closure succeed
+
+The capture records each identity column's actual next-allocation state and increment
+by logical table/column identity and compares those values in the converted database.
+`MAX(id)` is retained as a row diagnostic only, so rolled-back inserts and deleted high
+IDs preserve allocation state. Timestamp digests include the SQL timestamp kind and
+full nanosecond precision.
 
 ### On failure
 
 Any failure produces a non-zero exit code. No partial output is marked complete.
-`migration-report.properties` is not created for a failed import. The source file
-is never modified.
+`migration-report.properties` is not created for a failed import. An existing report
+is removed at the beginning of a retry, so a prior success cannot survive a failed
+validation, JDBC close, or report-publication attempt. The source file is never modified.
 
 ## Failure behavior and what NOT to do
 
@@ -118,9 +140,11 @@ credentials and character data. The tool applies owner-only file permissions
 
 ## Output file permissions
 
-The tool sets POSIX owner-only permissions (`rwx------` for the directory,
-`rw-------` for files) where supported. On non-POSIX systems (e.g. Windows), this
-step is skipped silently.
+The tool creates the output directory and raw SQL file owner-only where POSIX
+permissions are supported, then enforces `rwx------`/`rw-------` on export artifacts.
+On genuinely non-POSIX systems (e.g. Windows), this step is skipped. A real permission
+enforcement failure on a supported filesystem fails the export and prevents a complete
+export manifest from being claimed.
 
 ## Backup and deployment procedure (for a future operator)
 
@@ -159,4 +183,5 @@ no SQL fabrication, no cross-driver classpath sharing.
 Required Maven system properties for tests (populated at `generate-test-sources`):
 
 - `h2.driver.old` — path to H2 1.4.198 JAR
+- `h2.driver.mid` — path to H2 2.2.220 JAR
 - `h2.driver.new` — path to H2 2.5.252 JAR
