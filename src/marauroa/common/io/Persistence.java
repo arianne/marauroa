@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2011 - Marauroa                    *
+ *                   (C) Copyright 2003-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -15,23 +15,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-import marauroa.common.Log4J;
-import marauroa.common.Logger;
-
 
 /**
  * Allows transparent access to files. Subclasses implement Persistence for
- * normal and webstart environment.
+ * normal and used to implement webstart environment.
  *
  * @author hendrik
  */
 public abstract class Persistence {
 
-	private final static Logger logger = Log4J.getLogger(Persistence.class);
-
 	private static Persistence instance = null;
-
-	private static boolean WEB_START_SANDBOX = false;
 
 	/**
 	 * Returns the Persistence manager for this environment
@@ -40,28 +33,7 @@ public abstract class Persistence {
 	 */
 	public static Persistence get() {
 		if (instance == null) {
-			try {
-				System.getProperty("user.home");
-				// AccessControlException is deprecated for removal
-			} catch (Exception e) {
-				WEB_START_SANDBOX = true;
-			} catch (Error e) {
-				WEB_START_SANDBOX = true;
-			}
-
-			if (WEB_START_SANDBOX) {
-				try {
-					// We use reflection to prevent any runtime dependency on jnlp.jar
-					// outside webstart. So we do not have to distribute jnlp.jar.
-					Class<?> clazz = Class.forName("marauroa.common.io.WebstartPersistence");
-					instance = (Persistence) clazz.newInstance();
-				} catch (Exception e) {
-					e.printStackTrace(System.err);
-					logger.error(e, e);
-				}
-			} else {
-				instance = new FileSystemPersistence();
-			}
+			instance = new FileSystemPersistence();
 		}
 		return instance;
 	}
