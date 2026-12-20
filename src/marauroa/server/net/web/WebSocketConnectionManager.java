@@ -77,6 +77,8 @@ public class WebSocketConnectionManager implements ConnectionManager {
 		channels.add(webSocketChannel);
 		Channel channel = serverManager.onConnect(this, webSocketChannel.getAddress(), webSocketChannel);
 		PlayerEntry entry = PlayerEntryContainer.getContainer().add(channel);
+
+		// If the user is already authenticated, we must skip the login process (ban-check, last login logging, etc.)
 		if (webSocketChannel.getUsername() != null) {
 			entry.state = ClientState.LOGIN_COMPLETE;
 			entry.username = webSocketChannel.getUsername();
