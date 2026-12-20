@@ -511,9 +511,6 @@ public class AccountDAO {
 			if (storedPassword.startsWith("$6$")) {
 				String pepper = Configuration.getConfiguration().get("password_pepper", "");
 				res = Sha512Crypt.verifyPassword(pepper + Hash.toHexString(password), storedPassword);
-				if (!res) {
-					res = Sha512Crypt.verifyPassword(pepper + Hash.toHexString(password), storedPassword);
-				}
 			} else {
 				// check old Marauroa 2.0 and 3.0 password type
 				String hexPassword = Hash.toHexString(password);
