@@ -89,4 +89,10 @@ public class TimeoutConf {
 	/** Maximum size of an incoming network message, including its 4-byte size header. */
 	public static final int MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
 
+	/**
+	 * Maximum nesting depth for serialized objects. This prevents malicious
+	 * messages from exhausting the stack through recursive deserialization.
+	 */
+	public static final int MAX_NESTING_DEPTH = 100;
+
 }
