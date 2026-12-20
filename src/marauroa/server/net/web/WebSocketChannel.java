@@ -64,7 +64,7 @@ public class WebSocketChannel {
 		useragent = params.get("useragent").get(0);
 		String origin = params.get("origin").get(0);
 		try {
-			String expectedOrigin = Configuration.getConfiguration().get("http_origin");
+			String expectedOrigin = Configuration.getConfiguration().get("http_origin", "http://localhost,https://localhost,http://127.0.0.1,https://127.0.0.1,http://[::1],https://[::1],http://::1,https://::1");
 			if (!validateOrigin(origin, expectedOrigin)) {
 				logger.warn("Expected origin " + expectedOrigin + " from client " + address + " but got " + origin);
 				close();
@@ -85,9 +85,6 @@ public class WebSocketChannel {
 
 
 	private boolean validateOrigin(String origin, String expectedOrigin) {
-		if (expectedOrigin == null) {
-			return true;
-		}
 		String[] expectedOrigins = expectedOrigin.split(",");
 		for (String exp : expectedOrigins) {
 			if (exp.equals(origin)) {
