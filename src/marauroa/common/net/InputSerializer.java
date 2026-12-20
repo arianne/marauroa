@@ -24,6 +24,7 @@ public class InputSerializer {
 
 	private final InputStream in;
 	private int protocolVersion = NetConst.NETWORK_PROTOCOL_VERSION;
+	private int nestingDepth;
 
 
 	/**
@@ -47,8 +48,17 @@ public class InputSerializer {
 	 *             if there is an IO error
 	 */
 	public Object readObject(Serializable obj) throws IOException {
-		obj.readObject(this);
-		return obj;
+		if (nestingDepth >= TimeoutConf.MAX_NESTING_DEPTH) {
+			throw new IOException("Maximum object nesting depth of "
+					+ TimeoutConf.MAX_NESTING_DEPTH + " exceeded.");
+		}
+		nestingDepth++;
+		try {
+			obj.readObject(this);
+			return obj;
+		} finally {
+			nestingDepth--;
+		}
 	}
 
 	/**
