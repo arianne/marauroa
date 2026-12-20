@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Vector;
 
 import marauroa.common.Log4J;
+import marauroa.common.TimeoutConf;
 import marauroa.common.net.message.Message;
 
 /**
@@ -76,7 +77,7 @@ public class Decoder {
 		 * @throws InvalidVersionException in case the protocol version is not supported
 		 */
 		public Message build() throws IOException, InvalidVersionException {
-			int length = 0;
+			long length = 0;
 			for (byte[] p : parts) {
 				length += p.length;
 			}
@@ -87,6 +88,13 @@ public class Decoder {
 			}
 
 			int size = readSizeOfMessage();
+			if (size < 4) {
+				throw new IOException("Message size is smaller than the mandatory header.");
+			}
+			if (size > TimeoutConf.MAX_MESSAGE_SIZE) {
+				throw new IOException("Message size exceeds the maximum of "
+						+ TimeoutConf.MAX_MESSAGE_SIZE + " bytes.");
+			}
 
 			/*
 			 * If length is bigger than size that means that two messages on
@@ -218,57 +226,58 @@ public class Decoder {
 	        InvalidVersionException {
 		MessageParts buffers = content.get(channel);
 
-		if (buffers == null) {
+		try {
+			if (buffers == null) {
 			/* First part of the message */
-			/*
-			 * We need to be *sure* that 4 bytes are at least to
-			 * be received...
-			 */
-			if(data.length<4) {
-				throw new IOException("Message is too short. Missing mandatory fields.");
-			}
+				if (data.length >= 4) {
+					int size = getSizeOfMessage(data);
+					if (size < 4) {
+						throw new IOException("Message size is smaller than the mandatory header.");
+					}
+					if (size > TimeoutConf.MAX_MESSAGE_SIZE) {
+						throw new IOException("Message size exceeds the maximum of "
+								+ TimeoutConf.MAX_MESSAGE_SIZE + " bytes.");
+					}
 
-			int size = getSizeOfMessage(data);
+					if (data.length == size) {
+						/* If we have the full data build the message */
+						Message msg = msgFactory.getMessage(data, 4);
+						List<Message> list = new LinkedList<Message>();
+						list.add(msg);
 
-			if(size<0) {
-				throw new IOException("Message size is negative. Message ignored.");
-			}
-
-			if (data.length == size) {
-				/* If we have the full data build the message */
-				Message msg = msgFactory.getMessage(data, 4);
-				List<Message> list=new LinkedList<Message>();
-				list.add(msg);
-
-				return list;
-			} else {
-				logger.debug("Message full body missing ("+size+"), waiting for more data ("+data.length+").");
-				/* If there is still data to store it. */
+						return list;
+					}
+					logger.debug("Message full body missing (" + size + "), waiting for more data ("
+							+ data.length + ").");
+				}
 				buffers = new MessageParts();
 				content.put(channel, buffers);
-			}
-		} else {
-			logger.debug("Existing data, trying to complete Message full body");
-		}
-
-		buffers.add(data);
-		List<Message> list = new LinkedList<Message>();
-
-		while (!buffers.isEmpty()) {
-			Message msg = buffers.build();
-
-			if (msg != null) {
-				list.add(msg);
 			} else {
-				if (list.isEmpty()) {
-					return null;
-				}
-				return list;
+				logger.debug("Existing data, trying to complete Message full body");
 			}
+
+			buffers.add(data);
+			List<Message> list = new LinkedList<Message>();
+
+			while (!buffers.isEmpty()) {
+				Message msg = buffers.build();
+
+				if (msg != null) {
+					list.add(msg);
+				} else {
+					if (list.isEmpty()) {
+						return null;
+					}
+					return list;
+				}
+			}
+
+			content.remove(channel);
+
+			return list;
+		} catch (IOException | InvalidVersionException | RuntimeException e) {
+			content.remove(channel);
+			throw e;
 		}
-
-		content.remove(channel);
-
-		return list;
 	}
 }

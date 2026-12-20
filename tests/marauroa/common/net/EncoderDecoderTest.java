@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2022 - Marauroa                    *
+ *                   (C) Copyright 2003-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -23,6 +23,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import marauroa.common.Log4J;
+import marauroa.common.TimeoutConf;
 import marauroa.common.game.RPAction;
 import marauroa.common.net.message.Message;
 import marauroa.common.net.message.MessageC2SAction;
@@ -167,5 +168,55 @@ public class EncoderDecoderTest {
 		assertNotNull(decodedMsgs);
 
 		assertEquals(2, decodedMsgs.size());
+	}
+
+	/**
+	 * Test that decoder works when the header of a message is split across two reads.
+	 *
+	 * @throws IOException
+	 * @throws InvalidVersionException
+	 */
+	@Test
+	public void testDecoderAllowsHeaderSplitAcrossReads() throws IOException, InvalidVersionException {
+		byte[] message = Encoder.get().encode(new MessageC2SAction(null, new RPAction()));
+		Decoder decoder = Decoder.get();
+		Object channel = new Object();
+
+		assertNull(decoder.decode(channel, new byte[] { message[0], message[1] }));
+		List<Message> decoded = decoder.decode(channel,
+				java.util.Arrays.copyOfRange(message, 2, message.length));
+
+		assertNotNull(decoded);
+		assertEquals(1, decoded.size());
+	}
+
+	/**
+	 * Test that decoder rejects oversized messages and clears any partial data.
+	 *
+	 * @throws IOException
+	 * @throws InvalidVersionException
+	 */
+	@Test
+	public void testDecoderRejectsOversizedMessageAndClearsPartialData() throws IOException,
+			InvalidVersionException {
+		Decoder decoder = Decoder.get();
+		Object channel = new Object();
+		int size = TimeoutConf.MAX_MESSAGE_SIZE + 1;
+		byte[] header = new byte[] { (byte) size, (byte) (size >>> 8),
+				(byte) (size >>> 16), (byte) (size >>> 24) };
+
+		assertNull(decoder.decode(channel, new byte[] { header[0], header[1] }));
+		try {
+			decoder.decode(channel, new byte[] { header[2], header[3] });
+		} catch (IOException e) {
+			assertEquals("Message size exceeds the maximum of " + TimeoutConf.MAX_MESSAGE_SIZE
+					+ " bytes.", e.getMessage());
+			List<Message> decoded = decoder.decode(channel,
+					Encoder.get().encode(new MessageC2SAction(null, new RPAction())));
+			assertNotNull(decoded);
+			assertEquals(1, decoded.size());
+			return;
+		}
+		throw new AssertionError("Oversized message was accepted");
 	}
 }

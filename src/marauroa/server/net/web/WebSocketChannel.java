@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2010-2023 - Marauroa                    *
+ *                   (C) Copyright 2010-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -31,6 +31,7 @@ import jakarta.websocket.server.ServerEndpoint;
 import marauroa.common.Configuration;
 import marauroa.common.Log4J;
 import marauroa.common.Logger;
+import marauroa.common.TimeoutConf;
 import marauroa.server.game.rp.DebugInterface;
 
 /**
@@ -52,6 +53,7 @@ public class WebSocketChannel {
 	@OnOpen
 	public void onOpen(Session session, EndpointConfig config) {
 		this.socketSession = session;
+		session.setMaxTextMessageBufferSize(TimeoutConf.MAX_MESSAGE_SIZE);
 
 		Map<String, List<String>> params = session.getRequestParameterMap();
 		if (!WebSocketRequestWrapper.SECRET.equals(params.get("secret").get(0))) {
