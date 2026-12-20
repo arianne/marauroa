@@ -2,9 +2,8 @@
    Sha512Crypt.java
 
    Created: 18 December 2007
-   Last Changed By: $Author: brummermann#his.de $
-   Version: $Revision: 1.2 $
-   Last Mod Date: $Date: 2011-11-17 17:05:27 $
+   Last Changed: 18 December 2027
+   Last Changed By: nhnb
 
    Java Port By: James Ratcliff, falazar@arlut.utexas.edu
 
@@ -159,7 +158,7 @@ public final class Sha512Crypt
       }
     else
       {
-	java.util.Random randgen = new java.util.Random();
+	java.util.Random randgen = new java.security.SecureRandom();
 	StringBuffer saltBuf = new StringBuffer();
 
 	while (saltBuf.length() < 16)
