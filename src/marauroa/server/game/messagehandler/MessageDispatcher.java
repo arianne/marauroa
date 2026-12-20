@@ -115,6 +115,8 @@ public class MessageDispatcher {
 
 			handler.process(msg);
 
+		} catch (RuntimeException e) {
+			logger.error("Error processing message " + msg.getType(), e);
 		} finally {
 			I18N.resetThreadLocale();
 		}
