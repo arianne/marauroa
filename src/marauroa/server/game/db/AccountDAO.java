@@ -514,11 +514,11 @@ public class AccountDAO {
 			} else {
 				// check old Marauroa 2.0 and 3.0 password type
 				String hexPassword = Hash.toHexString(password);
-				res = hexPassword.equalsIgnoreCase(storedPassword);
+				res = Hash.constantTimeEqualsIgnoreCaseNotNull(hexPassword, storedPassword);
 				if (!res) {
 					// check old Marauroa 1.0 password type
 					hexPassword = Hash.toHexString(Hash.hash(password));
-					res = hexPassword.equalsIgnoreCase(storedPassword);
+					res = Hash.constantTimeEqualsIgnoreCaseNotNull(hexPassword, storedPassword);
 				}
 			}
 			return res;
