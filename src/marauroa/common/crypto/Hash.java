@@ -105,27 +105,50 @@ public class Hash {
 	}
 
 	/**
-	 * Compare two arrays of bytes so that it returns a negative integer, zero,
-	 * or a positive integer as the first argument is less than, equal to, or
-	 * greater than the second.
+	 * Compares two strings case-insensitively in constant time.
 	 *
-	 * @param b1 an array of bytes.
-	 * @param b2 an array of bytes.
-	 *
-	 * @return a negative integer, zero,
-	 * or a positive integer as the first argument is less than, equal to, or
-	 * greater than the second.
+	 * @param s1 first string
+	 * @param s2 second string
+	 * @return true if the strings are equal ignoring case, false otherwise
 	 */
-	public static final int compare(final byte[] b1, final byte[] b2) {
-		if (b1.length != b2.length) {
-			return (b1.length - b2.length);
+	public static final boolean constantTimeEqualsRawNotNull(final byte[] b1, final byte[] b2) {
+		if (b1 == null || b2 == null) {
+			return false;
 		}
+		if (b1.length != b2.length) {
+			return false;
+		}
+		boolean res = true;;
 		for (int i = 0; i < b1.length; i++) {
 			if (b1[i] != b2[i]) {
-				return b1[i] - b2[i];
+				// do not return here to prevent timing attacks
+				res = false;
 			}
 		}
-		return 0;
+		return res;
+	}
+
+	/**
+	 * Compares two strings case-insensitively in constant time.
+	 *
+	 * @param s1 first string
+	 * @param s2 second string
+	 * @return true if the strings are equal ignoring case, false otherwise
+	 */
+	public static final boolean constantTimeEqualsIgnoreCaseNotNull(final String s1, final String s2) {
+		if (s1 == null || s2 == null) {
+			return false;
+		}
+		if (s1.length() != s2.length()) {
+			return false;
+		}
+		int difference = 0;
+		for (int i = 0; i < s1.length(); i++) {
+			char c1 = Character.toLowerCase(Character.toUpperCase(s1.charAt(i)));
+			char c2 = Character.toLowerCase(Character.toUpperCase(s2.charAt(i)));
+			difference |= c1 ^ c2;
+		}
+		return difference == 0;
 	}
 
 	/**

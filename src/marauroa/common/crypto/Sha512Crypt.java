@@ -2,7 +2,7 @@
    Sha512Crypt.java
 
    Created: 18 December 2007
-   Last Changed: 18 December 2027
+   Last Changed: 21 December 2027
    Last Changed By: nhnb
 
    Java Port By: James Ratcliff, falazar@arlut.utexas.edu
@@ -365,7 +365,7 @@ public final class Sha512Crypt
     if (sha512CryptText.startsWith("$6$"))
       {
         String saltWithPrefix = sha512CryptText.substring(0, sha512CryptText.lastIndexOf("$"));
-        return sha512CryptText.equals(Sha512_crypt(plaintextPass, saltWithPrefix, 0));
+        return Hash.constantTimeEqualsIgnoreCaseNotNull(sha512CryptText, Sha512_crypt(plaintextPass, saltWithPrefix, 0));
       }
     else
       {

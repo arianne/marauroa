@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2022 - Marauroa                    *
+ *                   (C) Copyright 2003-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -89,7 +89,7 @@ class SecuredLoginHandler extends MessageHandler implements DelayedEventHandler 
 
 			SecuredLoginInfo info = fillLoginInfo(msg, entry);
 
-			if (info.isUsingSecureChannel() && Hash.compare(Hash.hash(info.clientNonce), info.clientNonceHash) != 0) {
+			if (info.isUsingSecureChannel() && !Hash.constantTimeEqualsRawNotNull(Hash.hash(info.clientNonce), info.clientNonceHash)) {
 				logger.warn("Different hashs for client Nonce");
 				return;
 			}
