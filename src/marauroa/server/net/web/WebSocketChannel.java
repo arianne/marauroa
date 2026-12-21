@@ -55,36 +55,65 @@ public class WebSocketChannel {
 		this.socketSession = session;
 		session.setMaxTextMessageBufferSize(TimeoutConf.MAX_MESSAGE_SIZE);
 
-		Map<String, List<String>> params = session.getRequestParameterMap();
-		if (!WebSocketRequestWrapper.SECRET.equals(params.get("secret").get(0))) {
-			logger.warn("Direct request to /wsinternal");
-			close();
-			return;
-		}
-		
-		address = new InetSocketAddress(params.get("address").get(0), 0);
-		useragent = params.get("useragent").get(0);
-		String origin = params.get("origin").get(0);
 		try {
-			String expectedOrigin = Configuration.getConfiguration().get("http_origin", "http://localhost,https://localhost,http://127.0.0.1,https://127.0.0.1,http://[::1],https://[::1],http://::1,https://::1");
-			if (!validateOrigin(origin, expectedOrigin)) {
-				logger.warn("Expected origin " + expectedOrigin + " from client " + address + " but got " + origin);
+			Map<String, List<String>> params = session.getRequestParameterMap();
+			if (!WebSocketRequestWrapper.SECRET.equals(getFirstParameter(params, "secret"))) {
+				logger.warn("Direct request to /wsinternal");
 				close();
 				return;
 			}
-		} catch (IOException e) {
-			logger.error(e, e);
+
+			String addressString = getFirstParameter(params, "address");
+			if (addressString == null) {
+				logger.warn("WebSocket request without address");
+				close();
+				return;
+			}
+			address = new InetSocketAddress(addressString, 0);
+			if (address.isUnresolved() || (address.getAddress() == null)) {
+				logger.warn("WebSocket request with invalid address: " + addressString);
+				close();
+				return;
+			}
+			useragent = getFirstParameter(params, "useragent");
+			String origin = getFirstParameter(params, "origin");
+			try {
+				String expectedOrigin = Configuration.getConfiguration().get("http_origin", "http://localhost,https://localhost,http://127.0.0.1,https://127.0.0.1,http://[::1],https://[::1],http://::1,https://::1");
+				if (!validateOrigin(origin, expectedOrigin)) {
+					logger.warn("Expected origin " + expectedOrigin + " from client " + address + " but got " + origin);
+					close();
+					return;
+				}
+			} catch (IOException e) {
+				logger.error(e, e);
+				close();
+				return;
+			}
+			username = getFirstParameter(params, "marauroa_authenticated_username");
+			if (username == null) {
+				logger.debug("No username in request by " + address);
+			}
+			if (!webSocketServerManager.onConnect(this)) {
+				return;
+			}
+			logger.debug("Socket Connected: " + session);
+		} catch (RuntimeException e) {
+			logger.warn("Invalid WebSocket request", e);
 			close();
-			return;
 		}
 		username = params.get("marauroa_authenticated_usernam").get(0);
 		if (username == null) {
 			logger.debug("No username in request by" + address);
 		}
-		webSocketServerManager.onConnect(this);
-		logger.debug("Socket Connected: " + session);
 	}
 
+	private String getFirstParameter(Map<String, List<String>> params, String name) {
+		List<String> values = params.get(name);
+		if ((values == null) || values.isEmpty()) {
+			return null;
+		}
+		return values.get(0);
+	}
 
 	private boolean validateOrigin(String origin, String expectedOrigin) {
 		String[] expectedOrigins = expectedOrigin.split(",");
