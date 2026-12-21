@@ -100,10 +100,6 @@ public class WebSocketChannel {
 			logger.warn("Invalid WebSocket request", e);
 			close();
 		}
-		username = params.get("marauroa_authenticated_usernam").get(0);
-		if (username == null) {
-			logger.debug("No username in request by" + address);
-		}
 	}
 
 	private String getFirstParameter(Map<String, List<String>> params, String name) {
@@ -114,9 +110,6 @@ public class WebSocketChannel {
 		return values.get(0);
 	}
 
-<<<<<<< HEAD
-	private boolean validateOrigin(String origin, String expectedOrigin) {
-=======
 
 	/**
 	 * Checks if the origin is valid. If the http_origin parameter is not set in the configuration, it will default to local
@@ -137,7 +130,6 @@ public class WebSocketChannel {
 			}
 		}
 
->>>>>>> bcea38f8 (default origin includes ports)
 		String[] expectedOrigins = expectedOrigin.split(",");
 		for (String exp : expectedOrigins) {
 			if (exp.equals(originToCheck)) {
