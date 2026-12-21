@@ -169,28 +169,34 @@ public class ConnectionValidator implements Iterable<InetAddressMask>, DelayedEv
 	public synchronized boolean checkBanned(InetAddress address) {
 		checkReload();
 
-		for (InetAddressMask iam : temporalBans) {
-			if (iam.matches(address)) {
-				logger.debug("Address " + address + " is banned by " + iam);
-				return true;
+		synchronized (temporalBans) {
+			for (InetAddressMask iam : temporalBans) {
+				if (iam.matches(address)) {
+					logger.debug("Address " + address + " is banned by " + iam);
+					return true;
+				}
 			}
 		}
 
-		for (InetAddressMask iam : permanentBans) {
-			if (iam.matches(address)) {
-				logger.debug("Address " + address + " is permanently banned by " + iam);
-				return true;
+		synchronized (permanentBans) {
+			for (InetAddressMask iam : permanentBans) {
+				if (iam.matches(address)) {
+					logger.debug("Address " + address + " is permanently banned by " + iam);
+					return true;
+				}
 			}
 		}
 
 		return false;
 	}
 
-	public void handleDelayedEvent(RPServerManager rpMan, Object data) {
+
+	public synchronized void handleDelayedEvent(RPServerManager rpMan, Object data) {
 		LoadBanListCommand cmd = (LoadBanListCommand) data;
-		permanentBans.clear();
-		permanentBans.addAll(cmd.getPermanentBans());
-		lastLoadTS = System.currentTimeMillis();
+		if (cmd.getException() == null) {
+			permanentBans.clear();
+			permanentBans.addAll(cmd.getPermanentBans());
+		}
 	}
 
 	/**
@@ -198,6 +204,7 @@ public class ConnectionValidator implements Iterable<InetAddressMask>, DelayedEv
 	 */
 	public synchronized void checkReload() {
 		if (System.currentTimeMillis() - lastLoadTS >= RELOAD_PERMANENT_BANS) {
+			lastLoadTS = System.currentTimeMillis();
 			DBCommandQueue.get().enqueue(new LoadBanListCommand(this), DBCommandPriority.CRITICAL);
 		}
 	}
