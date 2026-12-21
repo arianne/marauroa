@@ -1,6 +1,5 @@
-/* $Id: INetworkServerManager.java,v 1.12 2007/12/04 20:00:10 martinfuchs Exp $ */
 /***************************************************************************
- *                   (C) Copyright 2010-2022 - Marauroa                    *
+ *                   (C) Copyright 2010-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -13,20 +12,25 @@
 package marauroa.server.net.web;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 import org.json.simple.JSONValue;
 
+import marauroa.common.Configuration;
 import marauroa.common.Log4J;
 import marauroa.common.Logger;
+import marauroa.common.TimeoutConf;
 import marauroa.common.net.Channel;
 import marauroa.common.net.ConnectionManager;
 import marauroa.common.net.MessageFactory;
 import marauroa.common.net.message.Message;
 import marauroa.common.net.message.MessageC2SLoginRequestKey;
+import marauroa.common.net.message.MessageS2CLoginNACK;
 import marauroa.server.marauroad;
 import marauroa.server.db.command.DBCommand;
 import marauroa.server.db.command.DBCommandPriority;
@@ -38,6 +42,9 @@ import marauroa.server.game.dbcommand.LoadAllActiveCharactersCommand;
 import marauroa.server.game.messagehandler.SendCharacterListHandler;
 import marauroa.server.net.INetworkServerManager;
 import marauroa.server.net.IServerManager;
+import marauroa.server.net.flood.FloodMeasure;
+import marauroa.server.net.flood.IFloodCheck;
+import marauroa.server.net.nio.FloodCheck;
 
 /**
  * a network manager implementation that uses a websocket server for web based clients.
@@ -50,6 +57,11 @@ public class WebSocketConnectionManager implements ConnectionManager {
 
 	private final IServerManager serverManager;
 	private final Set<WebSocketChannel> channels = Collections.synchronizedSet(new HashSet<WebSocketChannel>());
+	private final Map<WebSocketChannel, FloodMeasure> floodMeasures = Collections.synchronizedMap(new HashMap<WebSocketChannel, FloodMeasure>());
+	private final IFloodCheck floodCheck;
+	private final int maxNumberOfPlayers;
+	private final int parallelConnectionLimit;
+	private final String ipWhiteList;
 	private static WebSocketConnectionManager instance;
 
 	synchronized static WebSocketConnectionManager get() {
@@ -66,16 +78,52 @@ public class WebSocketConnectionManager implements ConnectionManager {
 	 */
 	WebSocketConnectionManager(IServerManager netMan) {
 		this.serverManager = netMan;
+		this.floodCheck = new FloodCheck((INetworkServerManager) netMan);
+
+		int maxPlayers = 128;
+		int parallelLimit = TimeoutConf.PARALLEL_CONNECTION_LIMIT;
+		String whiteList = "127.0.0.1";
+		try {
+			Configuration conf = Configuration.getConfiguration();
+			maxPlayers = conf.getInt("max_number_of_players", maxPlayers);
+			parallelLimit = conf.getInt("parallel_connection_limit", parallelLimit);
+			whiteList = conf.get("ip_whitelist", whiteList);
+		} catch (IOException e) {
+			logger.error("Cannot read configuration", e);
+		}
+		this.maxNumberOfPlayers = maxPlayers;
+		this.parallelConnectionLimit = parallelLimit;
+		this.ipWhiteList = whiteList;
 	}
 
 	/**
 	 * a client connected
 	 *
 	 * @param webSocketChannel channel to the client
+	 * @return true if the connection was accepted
 	 */
-	void onConnect(WebSocketChannel webSocketChannel) {
-		channels.add(webSocketChannel);
+	boolean onConnect(WebSocketChannel webSocketChannel) {
 		Channel channel = serverManager.onConnect(this, webSocketChannel.getAddress(), webSocketChannel);
+		if (channel == null) {
+			logger.debug("Rejected WebSocket connection from banned address: " + webSocketChannel.getAddress());
+			webSocketChannel.close();
+			return false;
+		}
+
+		try {
+			if (!acceptConnection(webSocketChannel, channel)) {
+				rejectConnection(webSocketChannel, channel, MessageS2CLoginNACK.Reasons.SERVER_IS_FULL);
+				return false;
+			}
+		} catch (RuntimeException e) {
+			logger.error("Error while accepting WebSocket connection from " + webSocketChannel.getAddress(), e);
+			serverManager.onDisconnect(this, webSocketChannel);
+			webSocketChannel.close();
+			return false;
+		}
+
+		channels.add(webSocketChannel);
+		floodMeasures.put(webSocketChannel, new FloodMeasure(channel));
 		PlayerEntry entry = PlayerEntryContainer.getContainer().add(channel);
 
 		// If the user is already authenticated, we must skip the login process (ban-check, last login logging, etc.)
@@ -96,7 +144,70 @@ public class WebSocketConnectionManager implements ConnectionManager {
 			msg.setClientID(entry.clientid);
 			serverManager.onMessage(this, webSocketChannel, msg);
 		}
+		return true;
+	}
 
+	private boolean acceptConnection(WebSocketChannel webSocketChannel, Channel channel) {
+		PlayerEntryContainer container = PlayerEntryContainer.getContainer();
+		if (container.size() >= maxNumberOfPlayers) {
+			PlayerEntry candidate = container.getIdleEntry();
+			if (candidate != null) {
+				logger.info("Server is full, removing idle player entry " + candidate.clientid);
+				candidate.channel.getConnectionManager().close(candidate.channel.getInternalChannel());
+				container.remove(candidate.clientid);
+			}
+		}
+		if (container.size() >= maxNumberOfPlayers) {
+			logger.warn("Server is full, rejecting WebSocket client at " + webSocketChannel.getAddress());
+			return false;
+		}
+
+		InetAddress address = channel.getInetAddress();
+		if ((address != null) && !isWhiteListed(address.getHostAddress())) {
+			int count = countConnectionsFromAddress(address);
+			if (count >= parallelConnectionLimit) {
+				logger.warn("Too many parallel connections from " + address + ", rejecting WebSocket client");
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private boolean isWhiteListed(String address) {
+		if (ipWhiteList == null) {
+			return false;
+		}
+		for (String entry : ipWhiteList.split(",")) {
+			if (entry.trim().equals(address)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private int countConnectionsFromAddress(InetAddress address) {
+		int count = 0;
+		for (PlayerEntry entry : PlayerEntryContainer.getContainer()) {
+			try {
+				InetAddress entryAddress = entry.getAddress();
+				if ((entryAddress != null) && address.getHostAddress().equals(entryAddress.getHostAddress())) {
+					count++;
+				}
+			} catch (RuntimeException e) {
+				logger.debug("Cannot determine address of player entry", e);
+			}
+		}
+		return count;
+	}
+
+	private void rejectConnection(WebSocketChannel webSocketChannel, Channel channel, MessageS2CLoginNACK.Reasons reason) {
+		try {
+			send(webSocketChannel, new MessageS2CLoginNACK(channel, reason), true);
+		} catch (RuntimeException e) {
+			logger.error("Cannot send login NACK to WebSocket client", e);
+		}
+		serverManager.onDisconnect(this, webSocketChannel);
+		webSocketChannel.close();
 	}
 
 	/**
@@ -105,8 +216,10 @@ public class WebSocketConnectionManager implements ConnectionManager {
 	 * @param webSocketChannel channel to the client
 	 */
 	public void onDisconnect(WebSocketChannel webSocketChannel) {
-		channels.remove(webSocketChannel);
-		serverManager.onDisconnect(this, webSocketChannel);
+		floodMeasures.remove(webSocketChannel);
+		if (channels.remove(webSocketChannel)) {
+			serverManager.onDisconnect(this, webSocketChannel);
+		}
 	}
 
 	/**
@@ -117,17 +230,35 @@ public class WebSocketConnectionManager implements ConnectionManager {
 	 */
 	@SuppressWarnings("unchecked")
 	public void onMessage(WebSocketChannel webSocketChannel, String message) {
+		if (message == null) {
+			return;
+		}
+		FloodMeasure measure = floodMeasures.get(webSocketChannel);
+		if (measure != null) {
+			measure.addMessage(message.length());
+			if (floodCheck.isFlooding(measure)) {
+				logger.warn("WebSocket client at " + webSocketChannel.getAddress() + " is flooding: " + measure);
+				floodCheck.onFlood(measure);
+				return;
+			}
+		}
+
 		logger.debug(" message: " + message);
-
-
-		Map<String, Object> map = (Map<String, Object>) (JSONValue.parse(message));
 		try {
+			Object parsed = JSONValue.parse(message);
+			if (!(parsed instanceof Map)) {
+				logger.warn("Invalid WebSocket message from " + webSocketChannel.getAddress());
+				return;
+			}
+			Map<String, Object> map = (Map<String, Object>) parsed;
 			Message msg = MessageFactory.getFactory().getMessage(map);
 			serverManager.onMessage(this, webSocketChannel, msg);
 		} catch (IOException e) {
-			logger.error(map);
+			logger.error("Error parsing WebSocket message", e);
 		} catch (RuntimeException e) {
-			logger.error(map);
+			logger.error("Error parsing WebSocket message", e);
+		} catch (StackOverflowError e) {
+			logger.warn("WebSocket message nesting too deep", e);
 		}
 	}
 
