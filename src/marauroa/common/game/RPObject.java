@@ -1265,7 +1265,7 @@ public class RPObject extends SlotOwner {
 		 */
 		int size = in.readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
 		}
 
@@ -1283,6 +1283,9 @@ public class RPObject extends SlotOwner {
 		if (in.getProtocolVersion() >= NetConst.FIRST_VERSION_WITH_MAP_SUPPORT) {
 			// get the number of maps
 			int numberOfMaps = in.readInt();
+			if (numberOfMaps < 0 || numberOfMaps > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+				throw new IOException("Illegal request of an list of " + String.valueOf(numberOfMaps) + " size");
+			}
 			// get the names of the maps and store them in a list
 			List<String> mapNames = new ArrayList<String>();
 			for (int j = 0; j < numberOfMaps; j++) {
@@ -1303,7 +1306,7 @@ public class RPObject extends SlotOwner {
 		 */
 		size = in.readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
 		}
 

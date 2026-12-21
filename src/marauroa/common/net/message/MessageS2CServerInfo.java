@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.Iterator;
 import java.util.zip.DeflaterOutputStream;
 
+import marauroa.common.TimeoutConf;
 import marauroa.common.Utility;
 import marauroa.common.game.RPClass;
 import marauroa.common.net.Channel;
@@ -133,6 +134,9 @@ public class MessageS2CServerInfo extends Message {
 		contents = serializer.readStringArray();
 
 		int size = serializer.readInt();
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
+		}
 		for (int i = 0; i < size; ++i) {
 			serializer.readObject(new RPClass());
 		}

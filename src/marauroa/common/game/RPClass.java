@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 import marauroa.common.Log4J;
+import marauroa.common.TimeoutConf;
 import marauroa.common.game.Definition.DefinitionClass;
 import marauroa.common.game.Definition.Type;
 import marauroa.common.net.InputSerializer;
@@ -765,6 +766,9 @@ public class RPClass implements marauroa.common.net.Serializable {
 
 		for (Map<String, Definition> definitions : list) {
 			int size = in.readInt();
+			if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+				throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
+			}
 			for (int i = 0; i < size; ++i) {
 				Definition desc = (Definition) in.readObject(new Definition());
 				definitions.put(desc.getName(), desc);

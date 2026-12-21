@@ -276,7 +276,7 @@ public class MessageS2CPerception extends Message {
 
 			int added = ser.readInt();
 
-			if (added > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			if (added < 0 || added > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 				throw new IOException("Illegal request of an list of " + String.valueOf(added)
 				        + " size");
 			}
@@ -289,7 +289,7 @@ public class MessageS2CPerception extends Message {
 
 			int modAdded = ser.readInt();
 
-			if (modAdded > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			if (modAdded < 0 || modAdded > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 				throw new IOException("Illegal request of an list of " + String.valueOf(modAdded)
 				        + " size");
 			}
@@ -302,7 +302,7 @@ public class MessageS2CPerception extends Message {
 
 			int modDeleted = ser.readInt();
 
-			if (modDeleted > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			if (modDeleted < 0 || modDeleted > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 				throw new IOException("Illegal request of an list of " + String.valueOf(modDeleted)
 				        + " size");
 			}
@@ -315,7 +315,7 @@ public class MessageS2CPerception extends Message {
 
 			int del = ser.readInt();
 
-			if (del > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			if (del < 0 || del > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 				throw new IOException("Illegal request of an list of " + String.valueOf(del)
 				        + " size");
 			}

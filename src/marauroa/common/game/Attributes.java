@@ -721,7 +721,7 @@ public class Attributes implements marauroa.common.net.Serializable, Iterable<St
 		rpClass = RPClass.getRPClass(in.readString());
 		int size = in.readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
 		}
 

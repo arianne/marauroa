@@ -24,6 +24,7 @@ import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 import marauroa.common.Log4J;
+import marauroa.common.TimeoutConf;
 import marauroa.common.game.DetailLevel;
 import marauroa.common.game.IRPZone;
 import marauroa.common.game.RPObject;
@@ -101,6 +102,9 @@ public class RPZoneDAO {
 			inputSerializer.setProtocolVersion(protocolVersion);
 
 			int amount = inputSerializer.readInt();
+			if (amount < 0 || amount > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+				throw new IOException("Illegal request of an list of " + String.valueOf(amount) + " size");
+			}
 
 			for (int i = 0; i < amount; i++) {
 				try {

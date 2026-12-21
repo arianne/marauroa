@@ -18,6 +18,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.zip.DeflaterOutputStream;
 
+import marauroa.common.TimeoutConf;
 import marauroa.common.net.Channel;
 import marauroa.common.net.InputSerializer;
 import marauroa.common.net.OutputSerializer;
@@ -164,6 +165,9 @@ public class MessageS2CTransfer extends Message {
 		serializer.setProtocolVersion(protocolVersion);
 
 		int size = serializer.readInt();
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
+		}
 		contents = new LinkedList<TransferContent>();
 
 		for (int i = 0; i < size; i++) {

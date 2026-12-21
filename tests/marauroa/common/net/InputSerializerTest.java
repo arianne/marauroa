@@ -77,4 +77,52 @@ public class InputSerializerTest {
 		InputSerializer in = new InputSerializer(new ByteArrayInputStream(new byte[0]));
 		in.readObject(new BranchingObject());
 	}
+
+	@Test
+	public void testNegativeByteArraySizeIsRejected() {
+		InputSerializer in = new InputSerializer(new ByteArrayInputStream(new byte[] {
+		        (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff }));
+		try {
+			in.readByteArray();
+			fail("Expected an IOException for a negative byte array size");
+		} catch (IOException e) {
+			assertTrue(e.getMessage().contains("size"));
+		}
+	}
+
+	@Test
+	public void testNegativeStringArraySizeIsRejected() {
+		InputSerializer in = new InputSerializer(new ByteArrayInputStream(new byte[] {
+		        (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff }));
+		try {
+			in.readStringArray();
+			fail("Expected an IOException for a negative string array size");
+		} catch (IOException e) {
+			assertTrue(e.getMessage().contains("size"));
+		}
+	}
+
+	@Test
+	public void testNegativeObjectArraySizeIsRejected() {
+		InputSerializer in = new InputSerializer(new ByteArrayInputStream(new byte[] {
+		        (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff }));
+		try {
+			in.readObjectArray(NestedObject.class);
+			fail("Expected an IOException for a negative object array size");
+		} catch (IOException e) {
+			assertTrue(e.getMessage().contains("size"));
+		}
+	}
+
+	@Test
+	public void testUnboundedStringArraySizeIsRejected() {
+		InputSerializer in = new InputSerializer(new ByteArrayInputStream(new byte[] {
+		        (byte) 0x00, (byte) 0x00, (byte) 0x10, (byte) 0x00 }));
+		try {
+			in.readStringArray();
+			fail("Expected an IOException for an excessive string array size");
+		} catch (IOException e) {
+			assertTrue(e.getMessage().contains("size"));
+		}
+	}
 }
