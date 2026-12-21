@@ -16,6 +16,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
+import marauroa.common.TimeoutConf;
 import marauroa.common.net.Channel;
 import marauroa.common.net.InputSerializer;
 import marauroa.common.net.OutputSerializer;
@@ -82,6 +83,9 @@ public class MessageC2STransferACK extends Message {
 		super.readObject(in);
 
 		int size = in.readInt();
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+			throw new IOException("Illegal request of an list of " + String.valueOf(size) + " size");
+		}
 		contents = new LinkedList<TransferContent>();
 
 		for (int i = 0; i < size; i++) {

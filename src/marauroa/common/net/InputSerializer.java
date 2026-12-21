@@ -87,7 +87,7 @@ public class InputSerializer {
 	public byte[] readByteArray() throws IOException {
 		int size = readInt();
 
-		if (size > TimeoutConf.MAX_BYTE_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_BYTE_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an array of " + size + " size");
 		}
 
@@ -339,7 +339,7 @@ public class InputSerializer {
 	public String[] readStringArray() throws IOException {
 		int size = readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an array of " + String.valueOf(size) + " size");
 		}
 
@@ -362,7 +362,7 @@ public class InputSerializer {
 	public Object[] readObjectArray(Class<? extends marauroa.common.net.Serializable> clazz) throws IOException {
 		int size = readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an array of " + String.valueOf(size) + " size");
 		}
 

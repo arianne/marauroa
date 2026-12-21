@@ -549,7 +549,7 @@ public class RPSlot implements marauroa.common.net.Serializable, Iterable<RPObje
 
 		int size = in.readInt();
 
-		if (size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
+		if (size < 0 || size > TimeoutConf.MAX_ARRAY_ELEMENTS) {
 			throw new IOException("Illegal request of an list of " + size + " size");
 		}
 
