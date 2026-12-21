@@ -12,6 +12,7 @@
 package marauroa.server.net.validator;
 
 import java.net.InetAddress;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedList;
@@ -117,8 +118,10 @@ public class ConnectionValidator implements Iterable<InetAddressMask>, DelayedEv
 	 *            how many seconds to ban.
 	 */
 	public void addBan(Channel channel, int time) {
-		addBan(channel.getInetAddress().getHostAddress(), "255.255.255.255", time);
-
+		byte[] address = channel.getInetAddress().getAddress();
+		byte[] hostMask = new byte[address.length];
+		Arrays.fill(hostMask, (byte) 0xff);
+		addBan(new InetAddressMask(address, hostMask), time);
 	}
 
 	/**
@@ -132,8 +135,10 @@ public class ConnectionValidator implements Iterable<InetAddressMask>, DelayedEv
 	 *            how many seconds should the ban apply.
 	 */
 	public void addBan(String address, String mask, long time) {
-		InetAddressMask inetmask = new InetAddressMask(address, mask);
+		addBan(new InetAddressMask(address, mask), time);
+	}
 
+	private void addBan(InetAddressMask inetmask, long time) {
 		timer.schedule(new RemoveBan(inetmask), time);
 		temporalBans.add(inetmask);
 	}

@@ -18,8 +18,8 @@ import java.util.Arrays;
 import marauroa.common.Utility;
 
 /**
- * This class is a mask that determines if a IPv4 address match with the mask.
- * It works only for IPv4 addresses
+ * This class is a mask that determines if an IPv4 or IPv6 address matches
+ * with the mask.
  */
 public class InetAddressMask {
 
@@ -30,8 +30,8 @@ public class InetAddressMask {
 	/**
 	 * creates a new InetAddressMask object.
 	 *
-	 * @param address address in form aaa.bbb.ccc.ddd
-	 * @param mask network mask in form aaa.bbb.ccc.ddd
+	 * @param address IPv4 or IPv6 address
+	 * @param mask IPv4 or IPv6 network mask
 	 */
 	public InetAddressMask(String address, String mask) {
 		this(string2bytes(address), string2bytes(mask));
@@ -40,16 +40,21 @@ public class InetAddressMask {
 	/**
 	 * creates a new InetAddressMask object.
 	 *
-	 * @param address address
-	 * @param mask network mask
+	 * @param address address bytes (4 bytes for IPv4, 16 bytes for IPv6)
+	 * @param mask network mask bytes matching the address type
 	 */
 	public InetAddressMask(byte address[], byte mask[]) {
+		if (address == null || mask == null) {
+			throw new IllegalArgumentException("Address and mask must not be null");
+		}
+		if (address.length != mask.length || (address.length != 4 && address.length != 16)) {
+			throw new IllegalArgumentException("Address and mask must both be IPv4 (4 bytes) or IPv6 (16 bytes)");
+		}
 		this.address = Utility.copy(address);
 		this.mask = Utility.copy(mask);
-		address[0] = (byte) (address[0] & mask[0]);
-		address[1] = (byte) (address[1] & mask[1]);
-		address[2] = (byte) (address[2] & mask[2]);
-		address[3] = (byte) (address[3] & mask[3]);
+		for (int i = 0; i < this.address.length; i++) {
+			this.address[i] = (byte) (this.address[i] & this.mask[i]);
+		}
 	}
 
 	/**
@@ -60,25 +65,19 @@ public class InetAddressMask {
 	 * @return true if it is within this range, false otherwise
 	 */
 	public boolean matches(InetAddress anotherAddress) {
-		byte ob[] = anotherAddress.getAddress();
-		ob[0] = (byte) (ob[0] & mask[0]);
-		ob[1] = (byte) (ob[1] & mask[1]);
-		ob[2] = (byte) (ob[2] & mask[2]);
-		ob[3] = (byte) (ob[3] & mask[3]);
-
-		boolean ret = true;
-		ret = ret && (ob[3] ^ address[3]) == 0;
-		ret = ret && (ob[2] ^ address[2]) == 0;
-		ret = ret && (ob[1] ^ address[1]) == 0;
-		ret = ret && (ob[0] ^ address[0]) == 0;
-		// this kind of evaluation allows better debugging.
-		// this can be rewritten later to
-		// ret = (ob[3]^address[3]) == 0 && (ob[2]^address[2]) == 0 &&
-		// (ob[1]^address[1]) == 0 && (ob[0]^address[0]) == 0;
-		// which must be performanter - but no one knows one what part exactly
-		// was false and what part was true...
-
-		return (ret);
+		if (anotherAddress == null) {
+			return false;
+		}
+		byte[] candidate = anotherAddress.getAddress();
+		if (candidate.length != mask.length) {
+			return false;
+		}
+		for (int i = 0; i < candidate.length; i++) {
+			if ((byte) (candidate[i] & mask[i]) != address[i]) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	@Override
@@ -110,21 +109,60 @@ public class InetAddressMask {
 	}
 
 	/**
-	 * converts string in form aaa.bbb.ccc.ddd into byte
-	 * array[]{aaa,bbb,ccc,ddd}
+	 * converts an IPv4 or IPv6 literal into its byte array representation.
 	 *
-	 * @param ipv4Address address string
-	 * @return byte array
+	 * @param ipAddress IPv4 or IPv6 address literal
+	 * @return 4 bytes for IPv4 or 16 bytes for IPv6
 	 */
-	public static byte[] string2bytes(String ipv4Address) {
-		String[] str_bytes = ipv4Address.split("\\.");
-		byte addr[] = new byte[4];
-		addr[0] = addr[1] = addr[2] = addr[3] = 0;
-
-		for (int i = 0; i < str_bytes.length && i < 4; i++) {
-			addr[i] = (byte) Integer.parseInt(str_bytes[i]);
+	public static byte[] string2bytes(String ipAddress) {
+		if (ipAddress == null) {
+			throw new IllegalArgumentException("IP address must not be null");
 		}
+		String value = ipAddress.trim();
+		if (value.startsWith("[") && value.endsWith("]") && value.length() > 2) {
+			value = value.substring(1, value.length() - 1);
+		}
+		if (value.indexOf(':') >= 0) {
+			for (int i = 0; i < value.length(); i++) {
+				char c = value.charAt(i);
+				boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+				if (!hex && c != ':' && c != '.') {
+					throw new IllegalArgumentException("Invalid IPv6 address: " + ipAddress);
+				}
+			}
+			try {
+				return InetAddress.getByName(value).getAddress();
+			} catch (UnknownHostException e) {
+				throw new IllegalArgumentException("Invalid IPv6 address: " + ipAddress, e);
+			}
+		}
+		return parseIPv4Address(value);
+	}
 
-		return (addr);
+	private static byte[] parseIPv4Address(String value) {
+		String[] parts = value.split("\\.", -1);
+		if (parts.length != 4) {
+			throw new IllegalArgumentException("Invalid IPv4 address: " + value);
+		}
+		byte[] result = new byte[4];
+		for (int i = 0; i < parts.length; i++) {
+			String part = parts[i];
+			if (part.length() == 0 || part.length() > 3) {
+				throw new IllegalArgumentException("Invalid IPv4 address: " + value);
+			}
+			int octet = 0;
+			for (int j = 0; j < part.length(); j++) {
+				char c = part.charAt(j);
+				if (c < '0' || c > '9') {
+					throw new IllegalArgumentException("Invalid IPv4 address: " + value);
+				}
+				octet = octet * 10 + (c - '0');
+			}
+			if (octet > 255) {
+				throw new IllegalArgumentException("Invalid IPv4 address: " + value);
+			}
+			result[i] = (byte) octet;
+		}
+		return result;
 	}
 }
