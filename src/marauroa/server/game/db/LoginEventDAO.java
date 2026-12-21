@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2012 - Marauroa                    *
+ *                   (C) Copyright 2003-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -331,7 +331,7 @@ public class LoginEventDAO {
 	public List<Pair<String, Long>> getAmountOfFailedLogins(DBTransaction transaction, long id, int playerId) throws SQLException {
 		try {
 			String query = "SELECT service, count(*) FROM loginEvent"
-				+ " WHERE player_id=[player_id] + AND id > [id] AND result = 0 GROUP BY service";
+				+ " WHERE player_id=[player_id] AND id > [id] AND result = 0 GROUP BY service";
 			Map<String, Object> params = new HashMap<String, Object>();
 			params.put("id", Long.toString(id));
 			params.put("player_id", Integer.toString(playerId));
