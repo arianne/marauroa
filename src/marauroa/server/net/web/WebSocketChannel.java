@@ -78,9 +78,8 @@ public class WebSocketChannel {
 			useragent = getFirstParameter(params, "useragent");
 			String origin = getFirstParameter(params, "origin");
 			try {
-				String expectedOrigin = Configuration.getConfiguration().get("http_origin", "http://localhost,https://localhost,http://127.0.0.1,https://127.0.0.1,http://[::1],https://[::1],http://::1,https://::1");
-				if (!validateOrigin(origin, expectedOrigin)) {
-					logger.warn("Expected origin " + expectedOrigin + " from client " + address + " but got " + origin);
+				if (!validateOrigin(origin)) {
+					logger.warn("Origin " + origin + " from client " + address + " is not trusted. Define http_origin in server.ini");
 					close();
 					return;
 				}
@@ -112,10 +111,28 @@ public class WebSocketChannel {
 	}
 
 
-	private boolean validateOrigin(String origin, String expectedOrigin) {
+	/**
+	 * Checks if the origin is valid. If the http_origin parameter is not set in the configuration, it will default to local
+	 * @param origin
+	 *
+	 * @return true, if the origin is valid, false otherwise
+	 * @throws IOException in case the configuration cannot be read
+	 */
+	private boolean validateOrigin(String origin) throws IOException {
+		String originToCheck = origin;
+		Configuration conf = Configuration.getConfiguration();
+		String expectedOrigin = conf.get("http_origin");
+		if (expectedOrigin == null) {
+			expectedOrigin = "http://localhost,https://localhost,http://127.0.0.1,https://127.0.0.1,http://[::1],https://[::1],http://::1,https://::1";
+			String port = conf.get("http_port");
+			if (origin.endsWith(":" + port)) {
+				originToCheck = origin.substring(0, origin.lastIndexOf(":"));
+			}
+		}
+
 		String[] expectedOrigins = expectedOrigin.split(",");
 		for (String exp : expectedOrigins) {
-			if (exp.equals(origin)) {
+			if (exp.equals(originToCheck)) {
 				return true;
 			}
 		}
