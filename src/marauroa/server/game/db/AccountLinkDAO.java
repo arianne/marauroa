@@ -55,7 +55,7 @@ public class AccountLinkDAO {
 
 		int id = -1;
 		if (result.next()) {
-			id = result.getInt("id");
+			id = result.getInt("player_id");
 		}
 		result.close();
 
@@ -86,7 +86,7 @@ public class AccountLinkDAO {
 
 		int id = -1;
 		if (result.next()) {
-			id = result.getInt("id");
+			id = result.getInt("player_id");
 		}
 		result.close();
 

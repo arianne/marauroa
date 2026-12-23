@@ -11,7 +11,7 @@ Changelog
 - DoS fix: implemented flood protection for web client (anlog to classic client)
 - bug fix: do not accept web socket connections from banned ip adresses in the first place to prevent error loggin on first message
 - security fix: use secure random for generating salts and tokens and constant time comparison
-- fixed sql syntax error in AccountDAO.getAmountOfFailedLogins()
+- fixed sql syntax error in AccountDAO.getAmountOfFailedLogins() and AccountLinkDAO.
 - support bans of IPv6 addresses
 - migrated from Jetty to Tomcat
 
