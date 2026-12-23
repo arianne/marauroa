@@ -4,6 +4,7 @@ Changelog
 3.9.8
 - security fix: enforce trusted origin policy by default
 - security fix: reject S2C messages sent from the client to the server
+- security fix: unexpected exceptions during login might have failed open
 - DoS fix: rejected overly large messages and messages with negative sizes
 - Dos fix: rejected overly deeply nested RPObjects
 - DoS fix: race condition in IP ban check
