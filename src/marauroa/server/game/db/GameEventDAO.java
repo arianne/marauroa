@@ -76,7 +76,7 @@ public class GameEventDAO {
 
 		// write the row to the database, escaping and cutting the parameters to column size
 		String query = "insert into gameEvents(source, event, param1, param2, timedate)"
-			+ " values('[source]', '[event]', '[param1]', '[param2]', '[timedate');";
+			+ " values('[source]', '[event]', '[param1]', '[param2]', '[timedate]');";
 
 		Map<String, Object> sqlParams = new HashMap<String, Object>();
 		sqlParams.put("source", source);
