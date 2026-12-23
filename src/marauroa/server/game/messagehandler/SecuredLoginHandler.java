@@ -87,15 +87,28 @@ class SecuredLoginHandler extends MessageHandler implements DelayedEventHandler 
 				return;
 			}
 
-			SecuredLoginInfo info = fillLoginInfo(msg, entry);
-
-			if (info.isUsingSecureChannel() && !Hash.constantTimeEqualsRawNotNull(Hash.hash(info.clientNonce), info.clientNonceHash)) {
-				logger.warn("Different hashs for client Nonce");
+			if (!entry.startLogin()) {
+				logger.warn("Client(" + msg.getAddress() + ") already has a login in progress, ignoring message: " + msg);
 				return;
 			}
 
-			authMan.verify(info, this, entry.clientid,
-					msg.getChannel(), msg.getProtocolVersion());
+			boolean loginQueued = false;
+			try {
+				SecuredLoginInfo info = fillLoginInfo(msg, entry);
+
+				if (info.isUsingSecureChannel() && !Hash.constantTimeEqualsRawNotNull(Hash.hash(info.clientNonce), info.clientNonceHash)) {
+					logger.warn("Different hashs for client Nonce");
+					return;
+				}
+
+				authMan.verify(info, this, entry.clientid,
+						msg.getChannel(), msg.getProtocolVersion());
+				loginQueued = true;
+			} finally {
+				if (!loginQueued) {
+					entry.finishLogin();
+				}
+			}
 	}
 
 	private void completeLogin(Channel channel, int clientid, int protocolVersion, SecuredLoginInfo info, List<String> previousLogins) {
@@ -354,6 +367,13 @@ class SecuredLoginHandler extends MessageHandler implements DelayedEventHandler 
 			logger.error("error while processing SecuredLoginEvent: " + data, e);
 		} catch (RuntimeException e) {
 			logger.error("error while processing SecuredLoginEvent: " + data, e);
+		} finally {
+			if (data instanceof LoginCommand) {
+				PlayerEntry entry = playerContainer.get(((LoginCommand) data).getClientid());
+				if (entry != null) {
+					entry.finishLogin();
+				}
+			}
 		}
 	}
 }

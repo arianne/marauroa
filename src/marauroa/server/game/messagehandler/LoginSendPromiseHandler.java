@@ -55,6 +55,13 @@ class LoginSendPromiseHandler extends MessageHandler {
 	@Override
 	public void process(Message msg) {
 		try {
+			PlayerEntry existingEntry = playerContainer.get(msg.getChannel());
+			if (existingEntry != null) {
+				logger.warn("Client(" + msg.getAddress() + ") sent a login promise but already has a PlayerEntry (clientid="
+				        + existingEntry.clientid + ", state=" + existingEntry.state + ")");
+				return;
+			}
+
 			/*
 			 * If there is no more room we try to get an idle player that we can
 			 * disconnect We can define an idle player entry like a player that

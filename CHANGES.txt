@@ -9,6 +9,7 @@ Changelog
 - DoS fix: race condition in IP ban check
 - DoS fix: runtime error on message dispatching crashing the server
 - DoS fix: implemented flood protection for web client (anlog to classic client)
+- DoS fix: reject parallel login attempts from the same connection
 - bug fix: do not accept web socket connections from banned ip adresses in the first place to prevent error loggin on first message
 - security fix: use secure random for generating salts and tokens and constant time comparison
 - fixed sql syntax error in AccountDAO.getAmountOfFailedLogins() and AccountLinkDAO.
