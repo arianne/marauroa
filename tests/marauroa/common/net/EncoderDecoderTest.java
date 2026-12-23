@@ -14,8 +14,11 @@ package marauroa.common.net;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
@@ -35,6 +38,39 @@ import marauroa.common.net.message.MessageC2SAction;
  *
  */
 public class EncoderDecoderTest {
+
+	@Test
+	public void testServerMessageFactoryRejectsServerToClientMessages() {
+		MessageFactory serverFactory = MessageFactory.getServerFactory();
+		MessageFactory clientFactory = MessageFactory.getClientFactory();
+		HashMap<String, Object> c2s = new HashMap<String, Object>();
+		c2s.put("t", Integer.toString(Message.MessageType.C2S_KEEPALIVE.ordinal()));
+		c2s.put("c", "-1");
+		c2s.put("s", "0");
+
+		try {
+			assertNotNull(serverFactory.getMessage(c2s));
+		} catch (IOException e) {
+			fail("C2S_KEEPALIVE should be accepted");
+		}
+
+		HashMap<String, Object> s2c = new HashMap<String, Object>();
+		s2c.put("t", Integer.toString(Message.MessageType.S2C_LOGIN_ACK.ordinal()));
+		s2c.put("c", "-1");
+		s2c.put("s", "0");
+		try {
+			serverFactory.getMessage(s2c);
+			fail("S2C_LOGIN_ACK should be rejected");
+		} catch (IOException e) {
+			assertTrue(e.getMessage().contains("is not registered"));
+		}
+
+		try {
+			assertNotNull(clientFactory.getMessage(s2c));
+		} catch (IOException e) {
+			fail("S2C_LOGIN_ACK should be accepted by the client factory");
+		}
+	}
 
 	/**
 	 * Setup for class. It initialize the logger instance

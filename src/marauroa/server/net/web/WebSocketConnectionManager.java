@@ -251,7 +251,7 @@ public class WebSocketConnectionManager implements ConnectionManager {
 				return;
 			}
 			Map<String, Object> map = (Map<String, Object>) parsed;
-			Message msg = MessageFactory.getFactory().getMessage(map);
+			Message msg = MessageFactory.getServerFactory().getMessage(map);
 			serverManager.onMessage(this, webSocketChannel, msg);
 		} catch (IOException e) {
 			logger.error("Error parsing WebSocket message", e);

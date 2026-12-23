@@ -1,5 +1,5 @@
 /***************************************************************************
- *                   (C) Copyright 2003-2011 - Marauroa                    *
+ *                   (C) Copyright 2003-2026 - Marauroa                    *
  ***************************************************************************
  ***************************************************************************
  *                                                                         *
@@ -73,19 +73,26 @@ public class MessageFactory {
 	private static final marauroa.common.Logger logger = Log4J.getLogger(Attributes.class);
 
 	/** A factory to create messages instance from an integer code. */
-	private static Map<Integer, Class<?>> factoryArray;
+	private final Map<Integer, Class<?>> factoryArray;
 
 	/**
 	 * Singleton instance
 	 */
 	private static MessageFactory messageFactory;
+	private static MessageFactory serverMessageFactory;
 
 	/**
 	 * Constructor
 	 *
 	 */
-	private MessageFactory() {
-		register();
+	private MessageFactory(boolean serverOnly) {
+		factoryArray = new HashMap<Integer, Class<?>>();
+		registerCommon();
+		if (serverOnly) {
+			registerServer();
+		} else {
+			registerClient();
+		}
 	}
 
 	/**
@@ -95,20 +102,60 @@ public class MessageFactory {
 	 */
 	public static MessageFactory getFactory() {
 		if (messageFactory == null) {
-			factoryArray = new HashMap<Integer, Class<?>>();
-			messageFactory = new MessageFactory();
+			messageFactory = new MessageFactory(false);
 		}
 		return messageFactory;
+	}
+
+	/**
+	 * Returns the factory used to decode messages received by the server.
+	 */
+	public static MessageFactory getServerFactory() {
+		if (serverMessageFactory == null) {
+			serverMessageFactory = new MessageFactory(true);
+		}
+		return serverMessageFactory;
+	}
+
+	/**
+	 * Returns the factory used to decode messages received by the client.
+	 */
+	public static MessageFactory getClientFactory() {
+		return getFactory();
 	}
 
 	/**
 	 * Register messages with its code.
 	 *
 	 */
-	private void register() {
+	private void registerCommon() {
 		register(Message.MessageType.C2S_ACTION, MessageC2SAction.class);
 		register(Message.MessageType.C2S_CHOOSECHARACTER, MessageC2SChooseCharacter.class);
 		register(Message.MessageType.C2S_LOGOUT, MessageC2SLogout.class);
+		register(Message.MessageType.C2S_OUTOFSYNC, MessageC2SOutOfSync.class);
+		register(Message.MessageType.C2S_KEEPALIVE, MessageC2SKeepAlive.class);
+		register(Message.MessageType.C2S_TRANSFER_ACK, MessageC2STransferACK.class);
+		register(Message.MessageType.C2S_LOGIN_REQUESTKEY, MessageC2SLoginRequestKey.class);
+		register(Message.MessageType.C2S_LOGIN_SENDNONCENAMEANDPASSWORD,
+		        MessageC2SLoginSendNonceNameAndPassword.class);
+		register(Message.MessageType.C2S_LOGIN_SENDPROMISE, MessageC2SLoginSendPromise.class);
+		register(Message.MessageType.C2S_CREATEACCOUNT, MessageC2SCreateAccount.class);
+		register(Message.MessageType.C2S_CREATE_ACCOUNT_WITH_TOKEN, MessageC2SCreateAccountWithToken.class);
+		register(Message.MessageType.C2S_CREATECHARACTER, MessageC2SCreateCharacter.class);
+		register(Message.MessageType.C2S_LOGIN_SENDNONCENAMEPASSWORDANDSEED,
+				MessageC2SLoginSendNonceNamePasswordAndSeed.class);
+		register(Message.MessageType.P2S_CREATECHARACTER, MessageP2SCreateCharacter.class);
+		register(Message.MessageType.P2S_CREATEACCOUNT, MessageP2SCreateAccount.class);
+		register(Message.MessageType.C2S_LOGIN_SENDUSERNAMEANDPASSWORD, MessageC2SLoginSendUsernameAndPassword.class);
+		register(Message.MessageType.C2S_UPDATE_RESPONSE, MessageC2SUpdateResponse.class);
+		register(Message.MessageType.C2S_LOGIN_WITH_TOKEN, MessageC2SLoginWithToken.class);
+	}
+
+	private void registerServer() {
+		// C2S and P2S messages are registered by registerCommon().
+	}
+
+	private void registerClient() {
 		register(Message.MessageType.S2C_CHARACTERLIST, MessageS2CCharacterList.class);
 		register(Message.MessageType.S2C_CHOOSECHARACTER_ACK, MessageS2CChooseCharacterACK.class);
 		register(Message.MessageType.S2C_CHOOSECHARACTER_NACK, MessageS2CChooseCharacterNACK.class);
@@ -117,36 +164,19 @@ public class MessageFactory {
 		register(Message.MessageType.S2C_LOGOUT_ACK, MessageS2CLogoutACK.class);
 		register(Message.MessageType.S2C_LOGOUT_NACK, MessageS2CLogoutNACK.class);
 		register(Message.MessageType.S2C_PERCEPTION, MessageS2CPerception.class);
-		register(Message.MessageType.C2S_OUTOFSYNC, MessageC2SOutOfSync.class);
-		register(Message.MessageType.C2S_KEEPALIVE, MessageC2SKeepAlive.class);
 		register(Message.MessageType.S2C_SERVERINFO, MessageS2CServerInfo.class);
 		register(Message.MessageType.S2C_INVALIDMESSAGE, MessageS2CInvalidMessage.class);
 		register(Message.MessageType.S2C_TRANSFER_REQ, MessageS2CTransferREQ.class);
-		register(Message.MessageType.C2S_TRANSFER_ACK, MessageC2STransferACK.class);
 		register(Message.MessageType.S2C_TRANSFER, MessageS2CTransfer.class);
-		register(Message.MessageType.C2S_LOGIN_REQUESTKEY, MessageC2SLoginRequestKey.class);
-		register(Message.MessageType.C2S_LOGIN_SENDNONCENAMEANDPASSWORD,
-		        MessageC2SLoginSendNonceNameAndPassword.class);
 		register(Message.MessageType.S2C_LOGIN_SENDKEY, MessageS2CLoginSendKey.class);
 		register(Message.MessageType.S2C_LOGIN_SENDNONCE, MessageS2CLoginSendNonce.class);
-		register(Message.MessageType.C2S_LOGIN_SENDPROMISE, MessageC2SLoginSendPromise.class);
-		register(Message.MessageType.C2S_CREATEACCOUNT, MessageC2SCreateAccount.class);
-		register(Message.MessageType.C2S_CREATE_ACCOUNT_WITH_TOKEN, MessageC2SCreateAccountWithToken.class);
 		register(Message.MessageType.S2C_CREATEACCOUNT_ACK, MessageS2CCreateAccountACK.class);
 		register(Message.MessageType.S2C_CREATEACCOUNT_NACK, MessageS2CCreateAccountNACK.class);
-		register(Message.MessageType.C2S_CREATECHARACTER, MessageC2SCreateCharacter.class);
 		register(Message.MessageType.S2C_CREATECHARACTER_ACK, MessageS2CCreateCharacterACK.class);
 		register(Message.MessageType.S2C_CREATECHARACTER_NACK, MessageS2CCreateCharacterNACK.class);
 		register(Message.MessageType.S2C_CONNECT_NACK, MessageS2CConnectNACK.class);
-		register(Message.MessageType.C2S_LOGIN_SENDNONCENAMEPASSWORDANDSEED,
-				MessageC2SLoginSendNonceNamePasswordAndSeed.class);
 		register(Message.MessageType.S2C_LOGIN_MESSAGE_NACK, MessageS2CLoginMessageNACK.class);
-		register(Message.MessageType.P2S_CREATECHARACTER, MessageP2SCreateCharacter.class);
-		register(Message.MessageType.P2S_CREATEACCOUNT, MessageP2SCreateAccount.class);
-		register(Message.MessageType.C2S_LOGIN_SENDUSERNAMEANDPASSWORD, MessageC2SLoginSendUsernameAndPassword.class);
 		register(Message.MessageType.S2C_UPDATE, MessageS2CUpdate.class);
-		register(Message.MessageType.C2S_UPDATE_RESPONSE, MessageC2SUpdateResponse.class);
-		register(Message.MessageType.C2S_LOGIN_WITH_TOKEN, MessageC2SLoginWithToken.class);
 	}
 
 	/**
