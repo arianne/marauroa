@@ -43,6 +43,7 @@ public class Decoder {
 
 	/** singleton instance */
 	private static Decoder instance;
+	private static Decoder serverInstance;
 
 	/**
 	 * This class handles incomplete messages.
@@ -179,19 +180,29 @@ public class Decoder {
 	 */
 	public static Decoder get() {
 		if (instance == null) {
-			instance = new Decoder();
+			instance = new Decoder(MessageFactory.getClientFactory());
 		}
 
 		return instance;
 	}
 
 	/**
+	 * Returns a decoder restricted to messages received by the server.
+	 */
+	public static Decoder getServer() {
+		if (serverInstance == null) {
+			serverInstance = new Decoder(MessageFactory.getServerFactory());
+		}
+		return serverInstance;
+	}
+
+	/**
 	 * Constructor
 	 *
 	 */
-	private Decoder() {
+	private Decoder(MessageFactory messageFactory) {
 		content = new HashMap<Object, MessageParts>();
-		msgFactory = MessageFactory.getFactory();
+		msgFactory = messageFactory;
 	}
 
 	/**

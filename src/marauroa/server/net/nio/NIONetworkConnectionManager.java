@@ -94,7 +94,7 @@ public final class NIONetworkConnectionManager extends Thread implements IWorker
 		isFinished = false;
 
 		encoder = Encoder.get();
-		decoder = Decoder.get();
+		decoder = Decoder.getServer();
 
 		stats = Statistics.getStatistics();
 		queue = new LinkedBlockingQueue<DataEvent>();
