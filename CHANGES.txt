@@ -2,6 +2,16 @@ Changelog
 ---------
 
 3.9.8
+- DoS fix: rejected overly large messages and messages with negative sizes
+- Dos fix: rejected overly deeply nested RPObjects
+- DoS fix: race condition in IP ban check
+- DoS fix: runtime error on message dispatching crashing the server
+- DoS fix: implemented flood protection for web client (anlog to classic client)
+- prevent accepting of web socket connections from banned ip adresses to prevent error message in log file
+- use secure random for generating salts and tokens and constant time comparison
+- enforce trusted origin policy by default
+- fixed sql syntax error in AccountDAO.getAmountOfFailedLogins()
+- support bans of IPv6 addresses
 - migrated from Jetty to Tomcat
 
 3.9.7
