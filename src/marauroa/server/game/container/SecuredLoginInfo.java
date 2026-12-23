@@ -201,10 +201,15 @@ public class SecuredLoginInfo {
 	 * @return the decrypted password hash
 	 */
 	public byte[] getDecryptedPasswordHash() {
+		if (password == null || password.length == 0) {
+			logger.debug("Password is null or empty");
+			return null;
+		}
 		if (!usingSecureChannel) {
 			return password;
 		}
-		if (password == null) {
+		if (key == null) {
+			logger.debug("Key is null");
 			return null;
 		}
 		byte[] b1 = key.decodeByteArray(password);
@@ -213,10 +218,14 @@ public class SecuredLoginInfo {
 			logger.debug("B2 is null");
 			return null;
 		}
+		if (b1 == null) {
+			logger.debug("B1 is null");
+			return null;
+		}
 
 		byte[] passwordHash = Hash.xor(b1, b2);
-		if (password == null) {
-			logger.debug("Password is null");
+		if (passwordHash == null) {
+			logger.debug("Password hash is null");
 			return null;
 		}
 		return passwordHash;

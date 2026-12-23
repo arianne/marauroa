@@ -34,6 +34,7 @@ public class LoginCommand extends DBCommandWithCallback {
 	private MessageS2CLoginNACK.Reasons failReason = null;
 	private String failMessage = null;
 	private List<String> previousLogins;
+	private boolean successful = false;
 
 
 	/**
@@ -73,6 +74,7 @@ public class LoginCommand extends DBCommandWithCallback {
 			return;
 		}
 		processSuccessfulLogin(transaction);
+		successful = true;
 	}
 
 	protected boolean blockCheck(DBTransaction transaction) throws SQLException {
@@ -163,12 +165,24 @@ public class LoginCommand extends DBCommandWithCallback {
 	}
 
 	/**
+	 * Returns whether the login verification completed successfully.
+	 *
+	 * @return true if all login checks passed and the login was processed
+	 */
+	public boolean isSuccessful() {
+		return successful;
+	}
+
+	/**
 	 * gets a list of previous logins so that the player can
 	 * notice possible account hacks.
 	 *
-	 * @return list of last logins
+	 * @return list of last logins, or an empty list if none are available
 	 */
 	public List<String> getPreviousLogins() {
+		if (previousLogins == null) {
+			return new LinkedList<String>();
+		}
 		return new LinkedList<String>(previousLogins);
 	}
 
