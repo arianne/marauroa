@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import marauroa.common.Log4J;
 import marauroa.common.Logger;
@@ -118,6 +119,9 @@ public class PlayerEntry {
 
 	/** should this player entry time out? set to false if another timeout mechanism is in place */
 	private boolean checkTimeout = true;
+
+	/** true while a login verification is in progress for this connection */
+	private final AtomicBoolean loginInProgress = new AtomicBoolean(false);
 
 
 	/**
@@ -310,6 +314,22 @@ public class PlayerEntry {
 		boolean isInOKState = (state == ClientState.GAME_BEGIN);
 		return !isInOKState
 		        && System.currentTimeMillis() - creationTime > TimeoutConf.UNCOMPLETED_LOGIN_TIMEOUT;
+	}
+
+	/**
+	 * Tries to reserve the login verification slot for this connection.
+	 *
+	 * @return true if no other login verification was in progress, false otherwise
+	 */
+	public boolean startLogin() {
+		return loginInProgress.compareAndSet(false, true);
+	}
+
+	/**
+	 * Releases the login verification slot for this connection.
+	 */
+	public void finishLogin() {
+		loginInProgress.set(false);
 	}
 
 	/**
