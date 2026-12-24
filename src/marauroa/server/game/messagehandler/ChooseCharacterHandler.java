@@ -59,6 +59,21 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 				return;
 			}
 
+			if (msg.getCharacter() == null) {
+				if (entry.state == ClientState.GAME_BEGIN && entry.object != null) {
+					playerContainer.getLock().requestWriteLock();
+					try {
+						if (!rpMan.onExit(entry.object)) {
+							rpMan.onTimeout(entry.object);
+						}
+					} finally {
+						playerContainer.getLock().releaseLock();
+					}
+				}
+				rejectClient(msg.getChannel(), clientid, entry);
+				return;
+			}
+
 			// if we changing to another character mid game
 			if (handlePossiblePreviousCharacter(entry, msg.getCharacter())) {
 				return;
@@ -76,10 +91,13 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 					logger.warn("Old PlayerEntry exists but is not in state GAME_BEGIN or username (" + entry.username + ") does not match: " + oldEntry);
 					rejectClient(msg.getChannel(), clientid, entry);
 					playerContainer.getLock().requestWriteLock();
-					logger.debug("Disconnecting " + entry.channel + " with " + entry + " because there is a unexpected old entry.");
-					netMan.disconnectClient(entry.channel);
-					playerContainer.remove(entry.clientid);
-					playerContainer.getLock().releaseLock();
+					try {
+						logger.debug("Disconnecting " + entry.channel + " with " + entry + " because there is a unexpected old entry.");
+						netMan.disconnectClient(entry.channel);
+						playerContainer.remove(entry.clientid);
+					} finally {
+						playerContainer.getLock().releaseLock();
+					}
 					return;
 				}
 			}
@@ -98,10 +116,16 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 
 		if (entry.character != null) {
 			playerContainer.getLock().requestWriteLock();
-			if (!rpMan.onExit(entry.object)) {
-				rpMan.onTimeout(entry.object);
+			try {
+				if (entry.object != null) {
+					if (!rpMan.onExit(entry.object)) {
+						rpMan.onTimeout(entry.object);
+					}
+				}
+				entry.object = null;
+			} finally {
+				playerContainer.getLock().releaseLock();
 			}
-			playerContainer.getLock().releaseLock();
 		}
 
 		return false;
@@ -110,18 +134,21 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 	private void reownOldEntry(PlayerEntry oldEntry, PlayerEntry entry) {
 		// remove character from world
 		playerContainer.getLock().requestWriteLock();
-		RPObject object = oldEntry.object; // (RPObject) oldEntry.object.clone();
-		rpMan.onTimeout(oldEntry.object);
+		try {
+			RPObject object = oldEntry.object; // (RPObject) oldEntry.object.clone();
+			rpMan.onTimeout(oldEntry.object);
 
-		// Disconnect player of server.
-		logger.debug("Disconnecting PREVIOUS " + oldEntry.channel + " with " + oldEntry);
-		netMan.disconnectClient(oldEntry.channel);
-		playerContainer.remove(oldEntry.clientid);
+			// Disconnect player of server.
+			logger.debug("Disconnecting PREVIOUS " + oldEntry.channel + " with " + oldEntry);
+			netMan.disconnectClient(oldEntry.channel);
+			playerContainer.remove(oldEntry.clientid);
 
-		// add player object again (create a new instance of the object to clear the internal state)
-		object = DAORegister.get().getRPObjectFactory().transform(object);
-		completeLoadingCharacterIntoWorld(rpMan, entry.clientid, entry.channel, entry, object);
-		playerContainer.getLock().releaseLock();
+			// add player object again (create a new instance of the object to clear the internal state)
+			object = DAORegister.get().getRPObjectFactory().transform(object);
+			completeLoadingCharacterIntoWorld(rpMan, entry.clientid, entry.channel, entry, object);
+		} finally {
+			playerContainer.getLock().releaseLock();
+		}
 	}
 
 	/**
@@ -153,6 +180,11 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 			return;
 		}
 
+		if (entry.character == null || !entry.character.equals(cmd.getCharacterName())) {
+			logger.debug("Ignoring stale character load result for " + cmd.getCharacterName() + ", current character is " + entry.character);
+			return;
+		}
+
 		// does the character exist and belong to the user?
 		if (object == null) {
 			logger.warn("could not load object for character " + entry.character + " for user " + cmd.getUsername() + " from database");
@@ -165,18 +197,24 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 			logger.warn("Old PlayerEntry exists but is not in state GAME_BEGIN: " + oldEntry);
 			rejectClient(entry.channel, clientid, entry);
 			playerContainer.getLock().requestWriteLock();
-			logger.debug("Disconnecting " + entry.channel + " with " + entry + " because there is a unexpected old entry.");
-			netMan.disconnectClient(entry.channel);
-			playerContainer.remove(entry.clientid);
-			playerContainer.getLock().releaseLock();
+			try {
+				logger.debug("Disconnecting " + entry.channel + " with " + entry + " because there is a unexpected old entry.");
+				netMan.disconnectClient(entry.channel);
+				playerContainer.remove(entry.clientid);
+			} finally {
+				playerContainer.getLock().releaseLock();
+			}
 			return;
 		}
 
 
 		/* We restore back the character to the world */
 		playerContainer.getLock().requestWriteLock();
-		completeLoadingCharacterIntoWorld(rpMan, clientid, cmd.getChannel(), entry, object);
-		playerContainer.getLock().releaseLock();
+		try {
+			completeLoadingCharacterIntoWorld(rpMan, clientid, cmd.getChannel(), entry, object);
+		} finally {
+			playerContainer.getLock().releaseLock();
+		}
 	}
 
 	private void completeLoadingCharacterIntoWorld(RPServerManager rpMan,
@@ -220,6 +258,8 @@ class ChooseCharacterHandler extends MessageHandler implements DelayedEventHandl
 	 */
 	private void rejectClient(Channel channel, int clientid, PlayerEntry entry) {
 		entry.state = ClientState.LOGIN_COMPLETE;
+		entry.character = null;
+		entry.object = null;
 
 		/* Error: There is no such character */
 		MessageS2CChooseCharacterNACK msgChooseCharacterNACK =
